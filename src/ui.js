@@ -1,12 +1,17 @@
 /* HTML interface: HUD, toolbar, fixture panel (restock / change product / heat), order sheet, price list, layout mode palette,
-   staff, end-of-day report, menu, tutorial and toasts. */
+   staff, end-of-day report, menu, tutorial, opening checklist and toasts. Any open panel pauses the clock. */
 (function () {
   const $ = id => document.getElementById(id), t = CM.t, P = CM.PRODUCTS, FX = CM.FIXTURES, sim = () => CM.sim, S = () => CM.sim.S;
   const icon = (pid, cls = 'pi') => { const a = CM.ASSET_URLS && CM.ASSET_URLS['p_' + pid]; return a ? `<img class="${cls}" src="${a.u}">` : '📦'; };
   const fxIcon = type => { const a = CM.ASSET_URLS && CM.ASSET_URLS['fx_' + type]; return a ? `<img src="${a.u}">` : '🧱'; };
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const money = CM.money;
+  const money = CM.money, zh = () => CM.lang === 'zh';
   const UI = CM.ui = { mode: null, modal: null };
+  const stars = n => `<span class="stars">${'★'.repeat(n)}<i>${'★'.repeat(5 - n)}</i></span>`;
+  const dots = n => `<span class="dots">${'●'.repeat(n)}<i>${'●'.repeat(5 - n)}</i></span>`;
+  const KINDS = [['fridge', '🧊', 'fridge'], ['chill', '🍙', 'chiller'], ['hot', '♨️', 'hot'], ['coffee', '☕', 'coffee'], ['frozen', '🍦', 'freezer'], ['shelf', '🛒', 'shelf'], ['rack', '📰', 'rack']];
+  const pnameO = id => id === 'coffee' ? t('beans') : CM.pname(id);
+  const check = k => { const s = S(); if (s && s.check && !s.check[k]) { s.check[k] = 1; UI._info = null; } };
 
   // ---------------- toasts ----------------
   UI.toast = (text, long) => { const old = [...$('toasts').children].find(x => x.textContent === text); if (old) { clearTimeout(old._t); old._t = setTimeout(() => old.remove(), long ? 6500 : 2600); return; }
@@ -14,65 +19,81 @@
 
   // ---------------- static labels ----------------
   UI.applyLang = function () {
-    document.documentElement.lang = CM.lang === 'zh' ? 'zh-Hant' : 'en';
+    document.documentElement.lang = zh() ? 'zh-Hant' : 'en';
     document.querySelectorAll('[data-t]').forEach(e => { e.textContent = t(e.dataset.t); });
     $('t-title').textContent = t('title'); $('t-sub').textContent = t('subtitle'); $('t-new').textContent = t('new_game'); $('t-cont').textContent = t('cont'); $('t-lang').textContent = t('lang');
     const dock = [['order', '📦'], ['prices', '🏷️'], ['build', '🛠️'], ['staff', '👥'], ['report', '📊'], ['menu', '⚙️']];
-    $('dock').innerHTML = dock.map(([k, e]) => `<button data-k="${k}" class="${UI.modal === k || (k === 'build' && UI.mode === 'build') ? 'on' : ''}"><span>${e}</span>${t(k)}</button>`).join('');
+    $('dock').innerHTML = dock.map(([k, e]) => `<button data-k="${k}"><span>${e}</span>${t(k)}<em class="badge hidden"></em></button>`).join('');
     $('dock').querySelectorAll('button').forEach(b => b.onclick = () => { CM.sfx.click(); UI.open(b.dataset.k); });
     const sp = t('speed_lbl'); $('speed').innerHTML = ['⏸', '▶', '⏩', '⏭', '🚀'].map((e, i) => `<button data-s="${i}" title="${sp[i]}">${e}</button>`).join('');
     $('speed').querySelectorAll('button').forEach(b => b.onclick = () => { CM.main.setSpeed(+b.dataset.s); });
-    if (UI.modal) UI.open(UI.modal, true); if (UI.fx) UI.showFx(UI.fx);
+    UI.applyDock(); UI._info = null;
+    if (UI.modal && !UI.modalFixed()) UI.open(UI.modal, true); if (UI.fx) UI.showFx(UI.fx);
     if (UI.mode === 'build') palette();
     $('restock-all').dataset.m = '';
     $('restock-all').onclick = () => { if ($('restock-all').dataset.m === 'order') { CM.sfx.click(); return UI.open('order'); } const k = sim().restockAll(); if (k) { CM.sfx.click(); UI.toast(t('fill_from_back', k)); } else { CM.sfx.bad(); UI.toast(t('no_back')); } UI.fxDirty = true; };
   };
+  UI.modalFixed = () => UI.modal === 'dayrep' || UI.modal === 'final';
 
   // ---------------- HUD ----------------
   UI.hud = function () {
     const s = S(); if (!s) return;
     const h = Math.floor(s.minute / 60) % 24, m = Math.floor(s.minute % 60);
-    $('h-day').textContent = t('day', s.day) + ' / ' + CM.START.days; const cl = sim().closeTime(); $('h-time').textContent = s.minute >= cl ? (cl === 1440 ? '24:00' : String((cl / 60) % 24).padStart(2, '0') + ':00') + ' ' + t('closing_clock') : String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
-    const w = CM.WEATHER[s.weather], ev = s.event && CM.EVENTS.find(e => e.id === s.event);
-    $('h-wlbl').textContent = CM.nm(w); $('h-weather').textContent = w.icon + (ev ? ' 🎪' : ''); $('h-weather').parentElement.title = ev ? CM.nm(ev) : '';
+    $('h-day').textContent = t('day', s.day) + ' / ' + CM.START.days + (s.easy ? ' · ' + t('easy_tag') : ''); const cl = sim().closeTime(); $('h-time').textContent = s.minute >= cl ? (cl === 1440 ? '24:00' : String((cl / 60) % 24).padStart(2, '0') + ':00') + ' ' + t('closing_clock') : String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+    const w = CM.WEATHER[s.weather], ev = s.event && CM.EVENTS.find(e => e.id === s.event), fz = sim().festNear();
+    $('h-wlbl').textContent = CM.nm(w); $('h-weather').textContent = w.icon + (ev ? ' 🎪' : '') + (fz ? ' ' + fz.f.icon : ''); $('h-weather').parentElement.title = [ev ? CM.nm(ev) : '', fz ? CM.nm(fz.f) : ''].filter(Boolean).join(' · ');
     $('h-cash').textContent = money(s.cash); $('h-cash').style.color = s.cash < 0 ? '#b8402a' : '';
     $('h-repn').textContent = Math.round(s.rep); $('h-rep').style.width = s.rep + '%';
     $('h-rival').classList.toggle('hidden', !s.rival.open); $('h-rsep').classList.toggle('hidden', !s.rival.open);
     if (s.rival.open) $('h-rv').textContent = Math.round(sim().rivalShare() * 100) + '%' + (s.rival.promo ? ' 🔥' : '');
-    $('speed').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.s === CM.main.speed));
-    // side info: queue, today so far, event
+    const eff = CM.main.effSpeed(); $('speed').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.s === eff));
+    if (eff > 0) check('open');
+    // side info: queue, today so far, festival, event, checklist
     const q = sim().R.queues.map(x => x.line.length).reduce((a, b) => a + b, 0), d = s.today;
     const staffedTills = sim().R.staffA.filter(a => a.till > 0).length, tills = sim().R.queues.length;
     const qtip = q >= 5 && (tills < 2 || staffedTills < tills - 1) ? `<br><span class="tag warn">${esc(t('queue_tip', q))}</span>` : '';
-    const it = `<b>${CM.lang === 'zh' ? '今日' : 'Today'}</b><br>${t('revenue')}: ${money(d.rev)}<br>${t('customers')}: ${d.cust} · ${CM.lang === 'zh' ? '排隊' : 'Queue'} ${q}` +
-      qtip + (ev ? `<br><span class="tag">🎪 ${esc(CM.nm(ev))}</span>` : '') + (s.rival.promo ? `<br><span class="tag">🔥 ${esc(t('rival_promo', CM.nm(CM.RIVAL)))}</span>` : '') +
-      (s.cash < 0 ? `<br><span style="color:#b8402a;font-weight:700">${esc(t('debt_warn'))}</span>` : '') + `<br><span style="opacity:.7">${t('h_open')}${s.open24 ? ' · 24h' : ''}</span>`;
-    if (it !== UI._info) { $('info-t').innerHTML = it; UI._info = it; }
-    // Restock all: disabled when shelves are full, turns into a shortcut to ordering when the stock room has nothing for the empty slots
-    const ra = sim().restockable(), rb = $('restock-all'), mode = ra.n ? 'fill' : ra.empty ? 'order' : 'full';
-    if (rb.dataset.m !== mode) { rb.dataset.m = mode; rb.disabled = mode === 'full'; rb.className = (mode === 'order' ? '' : 'pri ') + 'btn'; rb.textContent = mode === 'fill' ? '🧺 ' + t('restock_all_btn') : mode === 'order' ? t('go_order_all') : '✓ ' + t('all_full'); }
+    const fest = fz ? `<br><span class="tag fest">${fz.f.icon} ${esc(fz.dd ? t('fest_soon', '', CM.nm(fz.f), -fz.dd, fz.f.pids.map(CM.pname).join('、'), sim().festSuggest(fz.f, s.day + (CM.sim.R.ended ? 1 : 0))) : t('fest_today', '', CM.nm(fz.f), fz.f.pids.map(CM.pname).join('、')))}</span>` : '';
+    const it = `<b>${zh() ? '今日' : 'Today'}</b><br>${t('revenue')}: ${money(d.rev)}<br>${t('customers')}: ${d.cust} · ${zh() ? '排隊' : 'Queue'} ${q}` +
+      qtip + fest + (ev ? `<br><span class="tag">🎪 ${esc(CM.nm(ev))}</span>` : '') + (s.rival.promo ? `<br><span class="tag">🔥 ${esc(t('rival_promo', CM.nm(CM.RIVAL)))}</span>` : '') +
+      (s.cash < 0 ? `<br><span style="color:#b8402a;font-weight:700">${esc(t('debt_warn'))}</span>` : '') + checklist() + `<br class="hb"><span class="hrs" style="opacity:.7">${t('h_open')}${s.open24 ? ' · 24h' : ''}</span>`;
+    if (it !== UI._info) { $('info-t').innerHTML = it; UI._info = it; $('info-t').querySelectorAll('[data-ck]').forEach(b => b.onclick = () => ckGo(b.dataset.ck)); const hb = $('ck-hide'); if (hb) hb.onclick = () => { s.check.hide = 1; UI._info = null; }; if (document.body.classList.contains('portrait')) CM.main.fit(); }
+    // Restock all: disabled when shelves are full; a shortcut to ordering when what's sold out has nothing in the stock room
+    const ra = sim().restockable(), rb = $('restock-all'), mode = ra.n ? 'fill' : ra.empty ? 'order' : 'full', lbl = mode === 'fill' ? '🧺 ' + t('restock_all_btn') : mode === 'order' ? (sim().backTotal() ? t('out_order', ra.empty) : t('go_order_all')) : '✓ ' + t('all_full');
+    if (rb.dataset.m !== mode || rb.textContent !== lbl) { rb.dataset.m = mode; rb.disabled = mode === 'full'; rb.className = (mode === 'order' ? '' : 'pri ') + 'btn'; rb.textContent = lbl; }
+    // dock badge: a staff member waiting to pick a skill
+    const pend = s.staff.some(x => x.pend), bd = $('dock').querySelector('[data-k="staff"] .badge'); if (bd) { bd.classList.toggle('hidden', !pend); bd.textContent = '⬆'; }
     if (UI.fx && UI.fxDirty) UI.showFx(UI.fx);
     UI.fxDirty = false;
   };
+  // opening checklist: layout -> stock -> prices -> shifts -> open (ticks itself off as you go; saved with the game)
+  const CK = [['fx', 'ck_fx'], ['order', 'ck_order'], ['price', 'ck_price'], ['staff', 'ck_staff'], ['open', 'ck_open']];
+  function checklist() {
+    const s = S(), c = s.check || {}; if (c.hide || CK.every(([k]) => c[k])) return '';
+    const done = CK.filter(([k]) => c[k]).length, next = CK.find(([k]) => !c[k]);
+    if (document.body.classList.contains('portrait')) return `<br><span class="tag fest" data-ck="${next[0]}" style="cursor:pointer">📝 ${t('check_title')} ${done}/5 · ${esc(t('ck_next', t(next[1])))}</span>`;
+    return `<div class="ck"><b>📝 ${t('check_title')} ${done}/5</b> <button class="sm" id="ck-hide">${t('ck_hide')}</button>` + CK.map(([k, l]) => `<div data-ck="${k}" class="${c[k] ? 'done' : ''}">${c[k] ? '☑' : '☐'} ${esc(t(l))}</div>`).join('') + '</div>';
+  }
+  function ckGo(k) { if (k === 'order') UI.open('order'); else if (k === 'price') UI.open('prices'); else if (k === 'staff') UI.open('staff'); else if (k === 'open') { UI.close(); CM.main.setSpeed(1); } else if (k === 'fx') { const f = S().fixtures.find(x => x.type === 'shelf'); if (f) { CM.render.sel = { f }; UI.showFx(f); } } }
 
   // ---------------- fixture panel ----------------
   UI.showFx = function (f) {
-    UI.fx = f; const d = FX[f.type], el = $('fxp'); el.classList.remove('hidden');
+    if (UI.modal && !UI.modalFixed()) UI.close(); // one panel at a time
+    UI.fx = f; check('fx'); const d = FX[f.type], el = $('fxp'); el.classList.remove('hidden');
     let h = `<h2><span>${esc(CM.nm(d))}</span><button class="sm" id="fx-x">✕</button></h2>`;
-    if (f.type === 'counter') { const qi = sim().R.queues.findIndex(q => q.f === f), q = sim().R.queues[qi]; h += `<div>${CM.lang === 'zh' ? '排隊人數' : 'In line'}: <b>${q ? q.line.length : 0}</b></div><div style="opacity:.75;font-size:13px;margin-top:6px">${t('staff_hint')}</div>`; }
-    else if (!f.slots.length) h += `<div style="opacity:.75">${f.type === 'atm' ? (CM.lang === 'zh' ? '吸引更多客人，每次提款收手續費。' : 'Draws more customers; earns a fee per withdrawal.') : (CM.lang === 'zh' ? '讓店裡更舒服：提升客人滿意度。' : 'Makes the shop nicer: customers are happier.')}</div>`;
+    if (f.type === 'counter') { const qi = sim().R.queues.findIndex(q => q.f === f), q = sim().R.queues[qi]; h += `<div>${zh() ? '排隊人數' : 'In line'}: <b>${q ? q.line.length : 0}</b></div><div style="opacity:.75;font-size:13px;margin-top:6px">${t('staff_hint')}</div>`; }
+    else if (!f.slots.length) h += `<div style="opacity:.75">${f.type === 'atm' ? (zh() ? '吸引更多客人，每次提款收手續費。' : 'Draws more customers; earns a fee per withdrawal.') : (zh() ? '讓店裡更舒服：提升客人滿意度。' : 'Makes the shop nicer: customers are happier.')}</div>`;
     else {
       f.slots.forEach((sl, i) => {
         const cap = d.cap, n = sl.items.length;
-        if (sl.pid === 'coffee') { const nb = sim().backCount('coffee'); h += `<div class="slot">${icon('coffee')}<div style="flex:1"><b>${esc(CM.pname('coffee'))}</b> · ${money(S().prices.coffee)}<br><span style="font-size:12px;opacity:.75">${esc(t('beans'))}: <b style="color:${nb ? '' : '#b8402a'}">${nb}</b> · ${esc(t('coffee_note'))}</span></div>${nb < 20 ? '<button class="sm" data-go="1">' + t('go_order') + '</button>' : ''}</div>`; return; }
-        const nb = sl.pid ? sim().backCount(sl.pid) : 0;
-        h += `<div class="slot">${sl.pid ? icon(sl.pid) : '<span class="pi" style="display:inline-block"></span>'}<div style="flex:1"><b>${sl.pid ? esc(CM.pname(sl.pid)) : t('slot_empty')}</b>` +
-          (sl.pid ? `<div style="display:flex;align-items:center;gap:6px;font-size:12px"><div class="bar"><i style="width:${n / cap * 100}%;background:${n === 0 ? '#c8503a' : n < cap / 3 ? '#e8a040' : ''}"></i></div>${n}/${cap}</div><div style="font-size:12px;opacity:.75">${t('back')}: ${sim().backCount(sl.pid)}${sl.cooking ? ' · ' + t('cooking') : ''}</div>` : '') +
+        if (sl.pid === 'coffee') { const nb = sim().backCount('coffee'); h += `<div class="slot">${icon('coffee')}<div style="flex:1"><b>${esc(CM.pname('coffee'))}</b> · ${money(S().prices.coffee)}<br><span style="font-size:12px;opacity:.75">${esc(t('beans'))}: <b style="color:${nb ? '' : '#b8402a'}">${nb}</b> · ${esc(t('coffee_note'))}</span></div>${nb < 20 ? '<button class="sm" data-go="1">📦 ' + t('go_order') + '</button>' : ''}</div>`; return; }
+        const nb = sl.pid ? sim().backCount(sl.pid) : 0, tag = sl.pid && S().clear[sl.pid] ? ` <span class="tag warn">${t('clear_tag')}</span>` : sl.pid && P[sl.pid].fest ? ` <span class="tag fest">${t('fest_tag')}</span>` : '';
+        h += `<div class="slot">${sl.pid ? icon(sl.pid) : '<span class="pi" style="display:inline-block"></span>'}<div style="flex:1"><b>${sl.pid ? esc(CM.pname(sl.pid)) : t('slot_empty')}</b>${tag}` +
+          (sl.pid ? `<div style="display:flex;align-items:center;gap:6px;font-size:12px"><div class="bar"><i style="width:${n / cap * 100}%;background:${n === 0 ? '#c8503a' : n < cap / 3 ? '#e8a040' : ''}"></i></div>${n}/${cap}</div><div style="font-size:12px;opacity:.75">${t('back')}: <b style="color:${nb ? '' : '#b8402a'}">${nb}</b>${sl.cooking ? ' · ' + t('cooking') : ''}</div>` : '') +
           `</div><div style="display:flex;flex-direction:column;gap:3px">` +
           (sl.pid ? (nb || n >= cap || sl.cooking ? `<button class="sm pri" data-r="${i}" ${sl.cooking || n >= cap ? 'disabled' : ''}>${d.kind === 'hot' ? t('cook') : t('restock')}</button>` : `<button class="sm" data-go="1">📦 ${t('go_order')}</button>`) : '') + `<button class="sm" data-c="${i}">${t('choose')}</button></div></div>`;
         if (UI.choosing === i) {
-          const opts = CM.PORDER.filter(id => P[id].kind === d.kind && P[id].day <= S().day);
-          h += `<div class="chooser">${opts.map(id => `<button data-p="${id}" data-i="${i}">${icon(id)}${esc(CM.pname(id))}<span style="opacity:.6">${t('back')} ${sim().backCount(id)}</span></button>`).join('')}<button data-p="" data-i="${i}">✕ ${t('slot_empty')}</button></div><div style="font-size:12px;opacity:.7;margin-top:4px">${esc(t('slot_change_note'))}</div>`;
+          const opts = CM.PORDER.filter(id => P[id].kind === d.kind && (CM.avail(id, S().day) || sim().backCount(id)));
+          h += `<div class="chooser">${opts.map(id => `<button data-p="${id}" data-i="${i}">${icon(id)}${esc(CM.pname(id))}<span style="opacity:.6">${t('back')} ${sim().backCount(id)}</span>${P[id].fest ? `<span class="tag fest">${P[id].fest.icon}</span>` : ''}</button>`).join('')}<button data-p="" data-i="${i}">✕ ${t('slot_empty')}</button></div><div style="font-size:12px;opacity:.7;margin-top:4px">${esc(t('slot_change_note'))}</div>`;
         }
       });
       const anyBack = f.slots.some(sl => sl.pid && sl.pid !== 'coffee' && sim().backCount(sl.pid) && sl.items.length < d.cap && !sl.cooking);
@@ -88,141 +109,205 @@
   };
   UI.hideFx = () => { $('fxp').classList.add('hidden'); UI.fx = null; UI.choosing = null; CM.render.sel = null; };
 
-  // ---------------- modals ----------------
+  // ---------------- modals (each one pauses the clock while open) ----------------
   UI.open = function (k, refresh) {
     if (k === 'build') { UI.close(); UI.setMode(UI.mode === 'build' ? null : 'build'); return; }
     if (!refresh && UI.modal === k) return UI.close();
-    UI.setMode(null); UI.modal = k; const el = $('modal'); el.classList.remove('hidden'); const st = el.scrollTop; el.style.maxWidth = { menu: '460px', staff: '660px', report: '660px' }[k] || '';
+    UI.hideFx(); UI.setMode(null); UI.modal = k; const el = $('modal'); el.classList.remove('hidden'); const st = el.scrollTop; el.style.maxWidth = { menu: '460px', staff: '720px', report: '680px' }[k] || '';
+    if (k === 'order') check('order'); if (k === 'prices') check('price'); if (k === 'staff') check('staff');
     ({ order: orderSheet, prices: priceList, staff: staffPanel, report: reportPanel, menu: menuPanel })[k](el);
     el.scrollTop = refresh ? st : 0;
     UI.applyDock();
   };
   UI.close = () => { $('modal').classList.add('hidden'); UI.modal = null; UI.applyDock(); if (CM.main.afterClose) { const f = CM.main.afterClose; CM.main.afterClose = null; f(); } };
   UI.applyDock = () => $('dock').querySelectorAll('button').forEach(b => b.classList.toggle('on', UI.modal === b.dataset.k || (b.dataset.k === 'build' && UI.mode === 'build')));
-  const head = (title, extra = '') => `<h2><span>${title}</span><span>${extra}<button class="sm" id="m-x">✕</button></span></h2>`;
+  const head = (title, extra = '') => `<h2><span>${title}</span><span class="hx">${extra}<span class="tag pz">${t('paused_modal')}</span><button class="sm" id="m-x">✕</button></span></h2>`;
   const bindClose = el => { el.querySelector('#m-x').onclick = () => UI.close(); };
 
-  // order sheet: quantities in packs; edits update the row in place (so holding + repeats and the scroll stays put)
-  const cart = {};
+  // order sheet: shortages pinned on top; typed quantities apply at once (case goods round up to the case, and say so)
+  const cart = {}, adj = {};
   const MAXQ = 999;
   function orderSheet(el) {
-    const s = S(), kinds = [['fridge', '🧊'], ['chill', '🍙'], ['hot', '♨️'], ['coffee', '☕'], ['frozen', '🍦'], ['shelf', '🛒'], ['rack', '📰']];
-    const kname = { fridge: FX.fridge, chill: FX.chiller, hot: FX.hot, coffee: FX.coffee, frozen: FX.freezer, shelf: FX.shelf, rack: FX.rack };
-    let rows = '';
-    for (const [k, e] of kinds) {
-      const ids = CM.PORDER.filter(id => P[id].kind === k && P[id].day <= s.day); if (!ids.length) continue;
-      rows += `<tr class="grp"><td colspan="10">${e} ${esc(CM.nm(kname[k]))}</td></tr>`;
-      for (const id of ids) { const p = P[id], q = cart[id] || 0, sold = s.lastSold[id];
-        rows += `<tr data-row="${id}"><td>${icon(id)}</td><td class="nm">${esc(id === 'coffee' ? t('beans') : CM.pname(id))}${sim().carried().has(id) ? '' : ' <span class="tag">' + (CM.lang === 'zh' ? '未上架' : 'not shelved') + '</span>'}<span class="ow"></span></td>` +
-          `<td class="n">${sim().backCount(id)}</td><td class="n">${id === 'coffee' ? '—' : sim().onShelf(id)}</td><td class="n">${sim().inTransit(id)}</td><td class="n">${sold == null ? '—' : sold}</td>` +
-          `<td class="n">${p.cost}</td><td class="n">${p.kind === 'hot' ? t('today_eat') : p.life ? t('days_n', p.life) : t('no_exp')}</td>` +
-          `<td><span class="qty"><button class="sm" data-d="${id}" data-v="-1">−</button><input type="number" inputmode="numeric" min="0" max="${MAXQ}" step="${p.pack}" data-q="${id}" value="${q}"><button class="sm" data-d="${id}" data-v="1">＋</button></span></td><td class="n sub">${q ? money(q * p.cost) : ''}</td></tr>`; }
-    }
-    el.innerHTML = head('📦 ' + t('order'), `<span style="font-size:14px;margin-right:10px">${t('cash')} ${money(s.cash)}</span>`) +
-      `<table><tr><th></th><th></th><th class="n">${t('back')}</th><th class="n">${t('shelf')}</th><th class="n">${t('transit')}</th><th class="n">${t('est_daily')}</th><th class="n">${t('cost')}</th><th class="n">${t('life')}</th><th>${t('qty')}</th><th class="n">${t('total')}</th></tr>${rows}</table>` +
-      `<div style="display:flex;gap:10px;justify-content:flex-end;align-items:center;flex-wrap:wrap;margin-top:10px;position:sticky;bottom:-14px;background:var(--paper);padding:8px 0"><button class="sm" id="o-clr">${t('clear_all')}</button><b id="o-tot"></b><span id="o-short" class="neg" style="font-size:13px"></span>` +
+    const s = S(), car = sim().carried();
+    const ids = CM.PORDER.filter(id => CM.avail(id, s.day) || sim().backCount(id) + sim().onShelf(id) > 0);
+    const have = id => sim().backCount(id) + (id === 'coffee' ? 0 : sim().onShelf(id)) + sim().inTransit(id);
+    const per = id => sim().perDay(id);
+    const low = id => (car.has(id) || id === 'coffee') && !s.clear[id] && (have(id) < per(id) || (!sim().backCount(id) && !sim().onShelf(id) && !sim().inTransit(id)));
+    const lows = ids.filter(low).sort((a, b) => have(a) / Math.max(1, per(a)) - have(b) / Math.max(1, per(b)));
+    const tr = id => { const p = P[id], q = cart[id] || 0, nb = sim().backCount(id), isLow = lows.includes(id);
+      const tags = (car.has(id) || id === 'coffee' ? '' : ' <span class="tag">' + (zh() ? '未上架' : 'not shelved') + '</span>') + (p.fest ? ` <span class="tag fest">${p.fest.icon} ${t('fest_tag')}</span>` : '') + (s.clear[id] ? ` <span class="tag warn">${t('clear_tag')}</span>` : '');
+      return `<tr data-row="${id}" class="${isLow ? 'low' : ''}"><td>${icon(id)}</td><td class="nm">${esc(pnameO(id))}${tags}<span class="ow"></span></td>` +
+        `<td class="n${nb ? '' : ' zero'}">${nb}</td><td class="n">${id === 'coffee' ? '—' : sim().onShelf(id)}</td><td class="n">${sim().inTransit(id) || ''}</td><td class="n">${s.today.sold[id] || 0}</td><td class="n opt">${s.lastSold[id] == null ? '—' : s.lastSold[id]}</td>` +
+        `<td class="n opt">${p.cost}</td><td class="n opt">${p.kind === 'hot' ? t('today_eat') : p.life ? t('days_n', p.life) : t('no_exp')}</td>` +
+        `<td><span class="qty"><button class="sm" data-d="${id}" data-v="-1">−</button><input type="number" inputmode="numeric" min="0" max="${MAXQ}" step="${p.pack}" data-q="${id}" value="${q}"><button class="sm" data-d="${id}" data-v="1">＋</button></span></td><td class="n sub opt">${q ? money(q * p.cost) : '—'}</td></tr>`; };
+    let rows = lows.length ? `<tr class="grp lowg"><td colspan="11">⚠️ ${t('shortage')}</td></tr>` + lows.map(tr).join('') : '';
+    for (const [k, e, fx] of KINDS) { const g = ids.filter(id => P[id].kind === k && !lows.includes(id)); if (!g.length) continue; rows += `<tr class="grp"><td colspan="11">${e} ${esc(CM.nm(FX[fx]))}</td></tr>` + g.map(tr).join(''); }
+    el.innerHTML = head('📦 ' + t('order'), `<span style="font-size:14px">${t('cash')} <b id="o-cash">${money(s.cash)}</b></span>`) +
+      `<table><tr><th></th><th>${t('product')}</th><th class="n">${t('back')}</th><th class="n">${t('shelf')}</th><th class="n">${t('transit')}</th><th class="n">${t('today_sold')}</th><th class="n opt">${t('yest')}</th><th class="n opt">${t('cost')}</th><th class="n opt">${t('life')}</th><th>${t('qty')}</th><th class="n opt">${t('total')}</th></tr>${rows}</table>` +
+      `<div class="foot"><div style="font-size:12px;opacity:.7;flex-basis:100%">${esc(t('target_note'))}</div><button class="sm" id="o-clr">${t('clear_all')}</button><button class="sm" id="o-fill">🎯 ${t('fill_target')}</button><b id="o-tot"></b><span id="o-short" class="neg" style="font-size:13px"></span>` +
       `<button id="o-exp"></button><button class="pri" id="o-go"></button></div>`;
     bindClose(el);
     const foot = () => { let tot = 0, n = 0; for (const id in cart) { tot += cart[id] * P[id].cost; n += cart[id]; }
       const late = s.minute > 22 * 60, ex = Math.round(tot * 1.5); $('o-exp').title = late ? t('late_express') : '';
-      $('o-tot').textContent = t('total') + ': ' + money(tot);
-      $('o-short').textContent = late && n ? t('late_express') + (tot > s.cash ? ' · ' : '') : ''; $('o-short').textContent += n && tot > s.cash ? t('short_cash', money(tot - s.cash)) : n && ex > s.cash ? t('short_cash', money(ex - s.cash)) + ' (' + t('express_short') + ')' : '';
+      $('o-tot').textContent = t('total') + ': ' + (n ? money(tot) : '—'); $('o-cash').textContent = money(s.cash);
+      $('o-short').textContent = late && n ? t('late_express') + (tot > s.cash ? ' · ' : '') : ''; $('o-short').textContent += n && tot > s.cash ? t('short_cash', money(tot - s.cash)) : n && ex > s.cash && !late ? t('short_cash', money(ex - s.cash)) + ' (' + t('express_short') + ')' : '';
       $('o-exp').textContent = t('express') + (n ? ' ' + money(ex) : ''); $('o-exp').disabled = !n || late || ex > s.cash;
       $('o-go').textContent = t('place_order'); $('o-go').disabled = !n || tot > s.cash;
       $('o-clr').disabled = !n; };
-    const row = (id, typing) => { const tr = el.querySelector(`[data-row="${id}"]`), q = cart[id] || 0, p = P[id];
-      if (!typing) tr.querySelector('input').value = q; tr.querySelector('.sub').textContent = q ? money(q * p.cost) : '';
-      // warn only well above a normal day: yesterday's sales plus what people asked for and didn't get (or a typical day before there is any history)
-      const have = sim().backCount(id) + sim().onShelf(id) + sim().inTransit(id) + q, per = Math.max(((s.lastSold || {})[id] || 0) + ((s.lastMissed || {})[id] || 0), s.day === 1 && !s.history.length ? 20 : p.pack);
-      tr.querySelector('.ow').innerHTML = q && p.life && p.life <= 2 && have > per * p.life * 1.6 ? ` <span class="tag warn">${t('over_warn')}</span>` : ''; foot(); };
-    const setQ = (id, v, typing) => { const pk = P[id].pack; v = Math.max(0, Math.min(MAXQ, Math.ceil((+v || 0) / pk) * pk)); if (v) cart[id] = v; else delete cart[id]; row(id, typing); };
-    el.querySelectorAll('[data-d]').forEach(b => { const step = () => setQ(b.dataset.d, (cart[b.dataset.d] || 0) + P[b.dataset.d].pack * +b.dataset.v); let tmr = null;
+    const row = (id, typing) => { const tr_ = el.querySelector(`[data-row="${id}"]`), q = cart[id] || 0, p = P[id];
+      if (!typing) tr_.querySelector('input').value = q; tr_.querySelector('.sub').textContent = q ? money(q * p.cost) : '—';
+      // fresh food: warn only well above a normal day, and say how much would be sensible
+      const pd = per(id), cap = Math.floor(pd * Math.max(1, p.life) * 1.6), over = q && p.life && p.life <= 2 && have(id) + q > cap;
+      tr_.querySelector('.ow').innerHTML = (adj[id] ? ` <span class="tag">${esc(adj[id])}</span>` : '') + (over ? ` <span class="tag warn">${t('over_warn')} · ${t('over_sugg', Math.max(0, cap - have(id)))}</span>` : ''); foot(); };
+    const setQ = (id, v, typing) => { const pk = P[id].pack, raw = Math.max(0, Math.min(MAXQ, Math.round(+v || 0))), r = Math.min(MAXQ, Math.ceil(raw / pk) * pk);
+      adj[id] = r !== raw ? t('pack_adj', pk, r, r - raw, money((r - raw) * P[id].cost)) : ''; if (r) cart[id] = r; else delete cart[id]; row(id, typing); };
+    el.querySelectorAll('[data-d]').forEach(b => { const step = () => { adj[b.dataset.d] = ''; setQ(b.dataset.d, (cart[b.dataset.d] || 0) + P[b.dataset.d].pack * +b.dataset.v); }; let tmr = null;
       const stop = () => { clearTimeout(tmr); clearInterval(tmr); tmr = null; };
       b.onpointerdown = e => { e.preventDefault(); step(); CM.sfx.click(); tmr = setTimeout(() => { tmr = setInterval(step, 70); }, 380); };
       b.onpointerup = b.onpointerleave = b.onpointercancel = stop; b.onclick = e => { if (e.detail === 0) step(); }; }); // keyboard Enter/Space still works
     el.querySelectorAll('[data-q]').forEach(i => { i.oninput = () => setQ(i.dataset.q, i.value, true); i.onchange = i.onblur = () => setQ(i.dataset.q, i.value); i.onfocus = () => i.select(); });
-    for (const id in cart) row(id); foot();
-    $('o-clr').onclick = () => { for (const id of Object.keys(cart)) { delete cart[id]; row(id); } };
-    const send = ex => { document.activeElement && document.activeElement.blur && document.activeElement.blur(); const e = sim().order(Object.assign({}, cart), ex); if (e) { CM.sfx.bad(); UI.toast(t(e)); return; } for (const k in cart) delete cart[k]; CM.sfx.truck(); const st = el.scrollTop; orderSheet(el); el.scrollTop = st; };
+    for (const id in cart) if (el.querySelector(`[data-row="${id}"]`)) row(id); else delete cart[id]; foot();
+    $('o-clr').onclick = () => { for (const id of Object.keys(cart)) { delete cart[id]; adj[id] = ''; row(id); } };
+    // fill to target: a day of sales for fresh food, two days for the rest, a festival's expected sales for its goods
+    $('o-fill').onclick = () => { CM.sfx.click(); for (const id of ids) { if (!car.has(id) && id !== 'coffee') continue; const p = P[id]; if (s.clear[id]) continue;
+      const target = p.fest ? sim().festSuggest(p.fest, s.day + 1) : Math.ceil(per(id) * (sim().FRESH(id) ? 1 : 2)), need = target - have(id);
+      if (need > 0) { cart[id] = Math.min(MAXQ, Math.ceil(need / p.pack) * p.pack); adj[id] = ''; row(id); } }
+      const fz = sim().festNear(); if (fz && fz.f.pids.some(id => !car.has(id))) UI.toast(t('need_fest')); };
+    const send = ex => { document.activeElement && document.activeElement.blur && document.activeElement.blur(); const e = sim().order(Object.assign({}, cart), ex); if (e) { CM.sfx.bad(); UI.toast(t(e)); return; } for (const k in cart) { delete cart[k]; adj[k] = ''; } CM.sfx.truck(); const st = el.scrollTop; orderSheet(el); el.scrollTop = st; };
     $('o-go').onclick = () => send(false); $('o-exp').onclick = () => send(true);
   }
 
   function priceList(el) {
-    const s = S(), ids = CM.PORDER.filter(id => P[id].day <= s.day);
+    const s = S(), ids = CM.PORDER.filter(id => CM.avail(id, s.day) || sim().backCount(id) + sim().onShelf(id) > 0);
     const rows = ids.map(id => { const p = P[id], pr = s.prices[id], mg = Math.round((pr - p.cost) / pr * 100), diff = pr - p.price, lo = pr <= p.cost + 1 ? 'disabled' : '', hi = pr >= p.price * 2 ? 'disabled' : '';
-      return `<tr><td>${icon(id)}</td><td class="nm">${esc(CM.pname(id))}</td><td class="n">${p.cost}</td><td class="n">${p.price}</td>` +
+      return `<tr><td>${icon(id)}</td><td class="nm">${esc(CM.pname(id))}${s.clear[id] ? ` <span class="tag warn">${t('clear_tag')}</span>` : p.fest ? ` <span class="tag fest">${p.fest.icon}</span>` : ''}</td><td class="n opt">${p.cost}</td><td class="n">${p.price}</td>` +
         `<td><span class="qty"><button class="sm" data-p="${id}" data-v="-5" ${lo}>−5</button><button class="sm" data-p="${id}" data-v="-1" ${lo}>−</button><b style="color:${diff > 0 ? '#b8402a' : diff < 0 ? '#2c7a42' : ''}">${pr}</b><button class="sm" data-p="${id}" data-v="1" ${hi}>＋</button><button class="sm" data-p="${id}" data-v="5" ${hi}>+5</button></span></td>` +
-        `<td class="n">${mg}%</td><td class="n">${s.lastSold[id] || 0}</td></tr>`; }).join('');
-    el.innerHTML = head('🏷️ ' + t('prices'), `<button class="sm" id="pr-reset" style="margin-right:8px">${CM.lang === 'zh' ? '全部恢復建議價' : 'Reset all'}</button>`) + `<div style="font-size:13px;opacity:.75;margin-bottom:6px">${t('price_hint')}</div>` +
-      `<table><tr><th></th><th></th><th class="n">${t('cost')}</th><th class="n">${t('sugg')}</th><th>${t('price')} (${CM.lang === 'zh' ? '上限 2 倍' : 'max 2×'})</th><th class="n">${t('margin')}</th><th class="n">${t('sold_y')}</th></tr>${rows}</table>`;
+        `<td class="n${mg < 0 ? ' neg' : ''}">${mg}%</td><td class="n">${s.lastSold[id] || 0}</td></tr>`; }).join('');
+    el.innerHTML = head('🏷️ ' + t('prices'), `<button class="sm" id="pr-reset">${zh() ? '全部恢復建議價' : 'Reset all'}</button>`) + `<div style="font-size:13px;opacity:.75;margin-bottom:6px">${t('price_hint')}</div>` +
+      `<table><tr><th></th><th>${t('product')}</th><th class="n opt">${t('cost')}</th><th class="n">${t('sugg')}</th><th>${t('price')} (${zh() ? '上限 2 倍' : 'max 2×'})</th><th class="n">${t('margin')}</th><th class="n">${t('yest')}</th></tr>${rows}</table>`;
     bindClose(el);
-    el.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { const id = b.dataset.p, p = P[id]; s.prices[id] = Math.max(p.cost + 1, Math.min(p.price * 2, s.prices[id] + +b.dataset.v)); CM.sfx.click(); const st = el.scrollTop; priceList(el); el.scrollTop = st; });
-    $('pr-reset').onclick = () => { for (const id in P) s.prices[id] = P[id].price; const st = el.scrollTop; priceList(el); el.scrollTop = st; };
+    el.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { const id = b.dataset.p, p = P[id]; s.prices[id] = Math.max(p.cost + 1, Math.min(p.price * 2, s.prices[id] + +b.dataset.v)); delete s.clear[id]; CM.sfx.click(); const st = el.scrollTop; priceList(el); el.scrollTop = st; });
+    $('pr-reset').onclick = () => { for (const id in P) if (!s.clear[id]) s.prices[id] = P[id].price; const st = el.scrollTop; priceList(el); el.scrollTop = st; };
   }
 
+  // ---------------- staff ----------------
+  const fixedCost = s => { const rent = s.easy ? CM.START.easyRent : CM.START.rent, wages = s.staff.reduce((a, x) => a + x.wage, 0), power = s.fixtures.reduce((a, f) => a + FX[f.type].power, 0) + (s.open24 ? 600 : 0); return { rent, wages, power, all: rent + wages + power }; };
+  const pct = v => (v >= 0 ? '+' : '') + Math.round(v * 100) + '%';
+  function statLine(x) { const tr = CM.TRAITS[x.trait] || {}, sp = CM.staffSpeed(x) * (tr.spd || 1);
+    return `<div class="sl">${t('st_sta')} ${dots(x.sta)} <span class="mut">${zh() ? '每班累' : 'tires'} −${30 - x.sta * 4}%</span></div><div class="sl">${t('st_spd')} ${dots(x.spd)} <span class="mut">${zh() ? '結帳／補貨' : 'till / restock'} ${pct(sp - 1)}</span></div><div class="sl">${t('st_frd')} ${dots(x.frd)} <span class="mut">${t('cov_serve')} ${x.frd}/5</span></div>`; }
+  function traitLine(x) { const tr = CM.TRAITS[x.trait]; return x.trait === 'none' ? '' : `<div class="mut">${t('st_trait')}：<b>${esc(CM.nm(tr))}</b>（${esc(zh() ? tr.dz : tr.de)}）</div>`; }
+  const skillTags = x => x.skills.length ? x.skills.map(k => `<span class="tag sk" title="${esc(zh() ? CM.SKILLS[k].dz : CM.SKILLS[k].de)}">${CM.SKILLS[k].icon} ${esc(CM.nm(CM.SKILLS[k]))}</span>`).join('') : `<span class="mut">${t('st_noskill')}</span>`;
   function staffPanel(el) {
-    const s = S(), sk = t('skill');
-    const mine = s.staff.map((x, i) => `<tr><td class="nm">👤 <b>${esc(x.name)}</b></td><td>${sk[x.skill]} ${'★'.repeat(x.skill + 1)}</td><td><button class="sm" data-sh="${i}">${x.shift === 'day' ? t('shift_day') : t('shift_eve')}</button></td><td class="n">${money(x.wage)}</td><td><button class="sm warn" data-f="${i}">${UI.firing === x ? t('fire_confirm') : t('fire')}</button></td></tr>`).join('') || `<tr><td colspan="5" style="opacity:.6">${t('none_yet')}</td></tr>`;
-    const cand = s.candidates.map((x, i) => `<tr><td class="nm">👤 <b>${esc(x.name)}</b></td><td>${sk[x.skill]} ${'★'.repeat(x.skill + 1)}</td><td></td><td class="n">${money(x.wage)}</td><td>${x.hired ? `<button class="sm" disabled>✓ ${t('hired')}</button>` : `<button class="sm pri" data-h="${i}" ${s.staff.length >= 4 || UI.hireLock ? 'disabled' : ''}>${t('hire')}</button>`}</td></tr>`).join('');
-    el.innerHTML = head('👥 ' + t('staff')) + `<div style="font-size:13px;opacity:.75;margin-bottom:8px">${t('staff_hint')}</div>` +
+    const s = S(), fc = fixedCost(s), h = s.history.slice(-3), g = h.length ? Math.round(h.reduce((a, x) => a + (x.gross != null ? x.gross : 0), 0) / h.length) : null;
+    const shLbl = x => x.trainDay ? t('shift_train') : x.shift === 'day' ? t('shift_day') : x.shift === 'eve' ? t('shift_eve') : t('shift_off');
+    const cov = sh => { const c = sim().coverage(sh); return `<div class="cov"><b>${sh === 'day' ? t('shift_day') : t('shift_eve')}</b> <span>${t('cov_till')} ${stars(c.till)}</span> <span>${t('cov_stock')} ${stars(c.stock)}</span> <span>${t('cov_serve')} ${stars(c.serve)}</span></div>`; };
+    const mine = s.staff.map((x, i) => { const tired = x.energy < 50, picks = sim().skillPicks(x);
+      return `<div class="card"><div class="ch"><b>👤 ${esc(x.name)}</b><span class="tag">${t('st_lvl', x.lvl)}</span>${x.lvl < 5 ? `<span class="xp"><i style="width:${x.xp / CM.XPN[x.lvl] * 100}%"></i></span><span class="mut">${t('st_xp', Math.floor(x.xp), CM.XPN[x.lvl])}</span>` : ''}<span class="sp"></span><span class="w">${t('wage')} <b>${money(x.wage)}</b></span></div>` +
+        traitLine(x) + `<div class="stats">${statLine(x)}<div class="sl">${t('st_energy')} <span class="bar en"><i style="width:${x.energy}%;background:${tired ? '#e8a040' : ''}"></i></span> ${x.energy}%${tired ? ` <span class="neg">${t('c_tired', Math.round(sim().effOf(x) * 100))}</span>` : ''}</div></div>` +
+        `<div>${t('st_skills')}：${skillTags(x)}</div>` +
+        (picks ? `<div class="pick"><b>${t('pick_skill')}</b>${picks.map(k => `<button class="sm pri" data-learn="${i}:${k}">${CM.SKILLS[k].icon} ${esc(CM.nm(CM.SKILLS[k]))}</button><div class="mut">${esc(zh() ? CM.SKILLS[k].dz : CM.SKILLS[k].de)}</div>`).join('')}</div>` : '') +
+        (UI.training === x ? `<div class="pick">${esc(t('train_pick'))}<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${['sta', 'spd', 'frd'].map(k => `<button class="sm pri" data-tr="${i}:${k}" ${x[k] >= 5 ? 'disabled' : ''}>+${t('st_' + k)}</button>`).join('')}<button class="sm" id="tr-x">${t('cancel')}</button></div></div>` : '') +
+        `<div class="acts"><button class="sm" data-sh="${i}" ${x.trainDay ? 'disabled' : ''}>${shLbl(x)} ▸</button><button class="sm" data-tn="${i}" ${x.lvl >= 5 || x.trainDay ? 'disabled' : ''}>🎓 ${x.lvl >= 5 ? t('train_max') : t('train_cost', money(sim().trainCost(x)))}</button><span class="sp"></span><button class="sm warn" data-f="${i}">${UI.firing === x ? t('fire_confirm') : t('fire')}</button></div></div>`; }).join('') || `<div class="mut">${t('none_yet')}</div>`;
+    const cand = s.candidates.map((x, i) => { const after = fc.all + x.wage, bad = g != null && after > g;
+      return `<div class="card cand"><div class="ch"><b>👤 ${esc(x.name)}</b><span class="tag">${t('st_lvl', x.lvl)}</span>${(CM.TRAITS[x.trait] || {}).eveOnly ? `<span class="tag">${t('eve_only')}</span>` : ''}<span class="sp"></span><span class="w">${t('wage')} <b>${money(x.wage)}</b></span></div>` + traitLine(x) + `<div class="stats">${statLine(x)}</div>` +
+        (x.skills && x.skills.length ? `<div>${t('st_skills')}：${skillTags(x)}</div>` : '') +
+        `<div class="acts"><span class="${bad ? 'neg' : 'mut'}">${t('after_hire', money(after))}${g != null ? ' / ' + t('avg_gross', h.length, money(g)) : ''}</span><span class="sp"></span>${x.hired ? `<button class="sm" disabled>✓ ${t('hired')}</button>` : `<button class="sm pri" data-h="${i}" ${s.staff.length >= 4 || UI.hireLock ? 'disabled' : ''}>${t('hire')}</button>`}</div></div>`; }).join('');
+    el.innerHTML = head('👥 ' + t('staff')) + `<div style="font-size:13px;opacity:.75;margin-bottom:6px">${t('staff_hint')} ${t('wage_up')}</div>` +
+      `<div class="costbox">${t('fixed_cost', `<b>${money(fc.all)}</b>`, money(fc.rent), money(fc.wages), money(fc.power))}${g != null ? '<br>' + t('avg_gross', h.length, `<b>${money(g)}</b>`) : ''}${g != null && fc.all > g ? `<div class="neg">${t('cost_warn')}</div>` : ''}</div>` +
+      `<h3>${t('coverage')}</h3>${cov('day')}${cov('eve')}` +
       (s.staff.length && !s.staff.some(x => x.shift === 'day') ? `<div class="neg">${t('no_day_shift')}</div>` : '') + (s.staff.length && !s.staff.some(x => x.shift === 'eve') ? `<div class="neg">${t('no_eve_shift')}</div>` : '') +
-      `<h3 style="margin:6px 0">${t('your_staff')}</h3><table><tr><th></th><th>${t('speed')}</th><th></th><th class="n">${t('wage')}</th><th></th></tr>${mine}</table>` +
-      `<h3 style="margin:14px 0 6px">${t('candidates')}</h3><table>${cand}</table>`;
+      `<h3>${t('your_staff')}</h3><div class="cards">${mine}</div><h3>${t('candidates')} <span class="mut" style="font-weight:400">${t('next_pool', (s.poolDay || 1) + 3)}</span></h3><div class="cards">${cand}</div>`;
     bindClose(el);
+    const redraw = () => { const st = el.scrollTop; staffPanel(el); el.scrollTop = st; };
     // a fast double click must not hire the next applicant: rows never move and buttons stay locked for a moment
-    el.querySelectorAll('[data-h]').forEach(b => b.onclick = () => { if (UI.hireLock) return; if (sim().hire(s.candidates[+b.dataset.h])) { CM.sfx.click(); UI.toast(t('hired') + '：' + s.candidates[+b.dataset.h].name); } UI.hireLock = true; setTimeout(() => { UI.hireLock = false; if (UI.modal === 'staff') staffPanel(el); }, 600); staffPanel(el); });
-    el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { const x = s.staff[+b.dataset.f]; if (UI.firing !== x) { UI.firing = x; clearTimeout(UI.fireT); UI.fireT = setTimeout(() => { UI.firing = null; if (UI.modal === 'staff') staffPanel(el); }, 3000); return staffPanel(el); } UI.firing = null; sim().fire(x); CM.sfx.bad(); staffPanel(el); });
-    el.querySelectorAll('[data-sh]').forEach(b => b.onclick = () => { const x = s.staff[+b.dataset.sh]; x.shift = x.shift === 'day' ? 'eve' : 'day'; staffPanel(el); });
+    el.querySelectorAll('[data-h]').forEach(b => b.onclick = () => { if (UI.hireLock) return; if (sim().hire(s.candidates[+b.dataset.h])) { CM.sfx.click(); UI.toast(t('hired') + '：' + s.candidates[+b.dataset.h].name); } UI.hireLock = true; setTimeout(() => { UI.hireLock = false; if (UI.modal === 'staff') redraw(); }, 600); redraw(); });
+    el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { const x = s.staff[+b.dataset.f]; if (UI.firing !== x) { UI.firing = x; clearTimeout(UI.fireT); UI.fireT = setTimeout(() => { UI.firing = null; if (UI.modal === 'staff') redraw(); }, 3000); return redraw(); } UI.firing = null; sim().fire(x); CM.sfx.bad(); redraw(); });
+    el.querySelectorAll('[data-sh]').forEach(b => b.onclick = () => { const x = s.staff[+b.dataset.sh], cyc = (CM.TRAITS[x.trait] || {}).eveOnly ? ['eve', 'off'] : ['day', 'eve', 'off']; sim().setShift(x, cyc[(cyc.indexOf(x.shift) + 1) % cyc.length]); CM.sfx.click(); redraw(); });
+    el.querySelectorAll('[data-learn]').forEach(b => b.onclick = () => { const [i, k] = b.dataset.learn.split(':'); if (sim().learn(s.staff[+i], k)) CM.sfx.sale(); redraw(); });
+    el.querySelectorAll('[data-tn]').forEach(b => b.onclick = () => { const x = s.staff[+b.dataset.tn]; UI.training = UI.training === x ? null : x; redraw(); });
+    el.querySelectorAll('[data-tr]').forEach(b => b.onclick = () => { const [i, k] = b.dataset.tr.split(':'), x = s.staff[+i], e = sim().train(x, k); if (e) { CM.sfx.bad(); UI.toast(t(e)); } else { CM.sfx.sale(); UI.toast(t('train_ok', x.name)); } UI.training = null; redraw(); });
+    const tx = $('tr-x'); if (tx) tx.onclick = () => { UI.training = null; redraw(); };
   }
 
+  // ---------------- reports ----------------
   function chart(hist) {
     const h = hist.slice(-14); if (!h.length) return '';
-    const top = Math.max(1000, ...h.map(x => x.rev)) * 1.12, lo = Math.min(0, ...h.map(x => x.net)) * 1.25, span = top - lo, H = 120, W = 560, L = 50, slot = Math.min(72, (W - L - 8) / h.length), bw = slot * 0.8;
+    const top = Math.max(1000, ...h.map(x => x.rev)) * 1.15, lo = Math.min(0, ...h.map(x => x.net)) * 1.3, span = top - lo, H = 120, W = 560, L = 50, slot = Math.min(64, (W - L - 8) / h.length), bw = slot * 0.8;
+    const x0 = L + 8 + ((W - L - 8) - slot * h.length) / 2; // a few days sit in the middle instead of squeezed to the left
     const k = v => (Math.abs(v) >= 1000 ? (v / 1000).toFixed(1) + 'k' : Math.round(v));
-    const y = v => 6 + (top - v) / span * H, bars = h.map((x, i) => { const cx = L + 8 + i * slot;
-      return `<rect x="${cx}" y="${y(x.rev)}" width="${bw * 0.6}" height="${y(0) - y(x.rev)}" fill="#7cb88e"><title>${t('day', x.day)} ${t('revenue')} ${money(x.rev)}</title></rect>` +
-        `<rect x="${cx + bw * 0.6}" y="${Math.min(y(0), y(x.net))}" width="${bw * 0.4}" height="${Math.max(3, Math.abs(y(x.net) - y(0)))}" fill="${x.net < 0 ? '#c8503a' : '#2c6a42'}"><title>${t('day', x.day)} ${t('net')} ${money(x.net)}</title></rect>` +
-        (slot >= 34 ? `<text x="${cx + bw * 0.3}" y="${y(x.rev) - 3}" font-size="10" text-anchor="middle" fill="#3a6a4a">${k(x.rev)}</text><text x="${cx + bw * 0.8}" y="${x.net < 0 ? y(x.net) + 11 : y(x.net) - 3}" font-size="10" text-anchor="middle" fill="${x.net < 0 ? '#b8402a' : '#2c6a42'}">${k(x.net)}</text>` : '') +
-        `<text x="${cx + bw / 2}" y="${H + 22}" font-size="11" text-anchor="middle" fill="#7a6a50">${x.day}</text>`; }).join('');
+    const y = v => 8 + (top - v) / span * H, bars = h.map((x, i) => { const cx = x0 + i * slot + (slot - bw) / 2;
+      return `<rect x="${cx}" y="${y(x.rev)}" width="${bw * 0.55}" height="${y(0) - y(x.rev)}" fill="#7cb88e"><title>${t('day', x.day)} ${t('revenue')} ${money(x.rev)}</title></rect>` +
+        `<rect x="${cx + bw * 0.55}" y="${Math.min(y(0), y(x.net))}" width="${bw * 0.45}" height="${Math.max(3, Math.abs(y(x.net) - y(0)))}" fill="${x.net < 0 ? '#c8503a' : '#2c6a42'}"><title>${t('day', x.day)} ${t('net')} ${money(x.net)}</title></rect>` +
+        (slot >= 34 ? `<text x="${cx + bw * 0.27}" y="${y(x.rev) - 3}" font-size="10" text-anchor="middle" fill="#3a6a4a">${k(x.rev)}</text><text x="${cx + bw * 0.78}" y="${x.net < 0 ? Math.min(y(x.net) + 11, H + 14) : y(x.net) - 3}" font-size="10" text-anchor="middle" fill="${x.net < 0 ? '#b8402a' : '#2c6a42'}">${k(x.net)}</text>` : '') +
+        `<text x="${cx + bw / 2}" y="${H + 30}" font-size="11" text-anchor="middle" fill="#7a6a50">${zh() ? '第' + x.day + '天' : 'D' + x.day}</text>`; }).join('');
     const ax = v => `<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="#d8c8a0" stroke-dasharray="${v ? '3 3' : ''}"/><text x="${L - 4}" y="${y(v) + 4}" font-size="11" text-anchor="end" fill="#7a6a50">${v ? Math.round(v / 1000) + 'k' : '0'}</text>`;
     return `<div style="font-size:13px;margin-top:8px"><b>${t('report_hist')}</b> &nbsp; <span style="color:#7cb88e">■</span> ${t('revenue')} &nbsp; <span style="color:#2c6a42">■</span> ${t('net')} + &nbsp; <span style="color:#c8503a">■</span> ${t('net')} −</div>` +
-      `<svg viewBox="0 0 ${W} ${H + 28}" style="width:100%;max-width:${W}px">${ax(top)}${ax(Math.round(top / 2))}${lo < 0 ? ax(lo) : ''}${ax(0)}${bars}</svg>`;
+      `<svg viewBox="0 0 ${W} ${H + 36}" style="width:100%;max-width:${W}px">${ax(top)}${ax(Math.round(top / 2))}${lo < 0 ? ax(lo) : ''}${ax(0)}${bars}</svg>`;
+  }
+  function week(s) {
+    const h = s.history.slice(-7); if (!h.length) return '';
+    const sum = k => h.reduce((a, x) => a + (x[k] || 0), 0), first = h[0], last = h[h.length - 1];
+    let flows = 0; for (const x of h) for (const k in x.flow || {}) flows += x.flow[k];
+    const ok = first.startCash != null && Math.abs(first.startCash + flows - last.cash) < 1;
+    const cats = KINDS.map(([k, e, fx]) => { let rev = 0, cost = 0; for (const x of h) for (const id in x.sold || {}) if (P[id].kind === k) { rev += (x.rv || {})[id] || x.sold[id] * P[id].price; cost += x.sold[id] * P[id].cost; } return { k, e, fx, rev, g: rev - cost }; }).filter(c => c.rev).sort((a, b) => b.g - a.g);
+    const r = (l, v, neg) => `<tr><td>${l}</td><td class="n ${neg ? 'neg' : ''}">${neg && v ? '−' : ''}${money(v)}</td></tr>`;
+    return `<h3>${t('week_title')} <span class="mut" style="font-weight:400">(${first.day === last.day ? t('day', first.day) : zh() ? '第 ' + first.day + '–' + last.day + ' 天' : 'days ' + first.day + '–' + last.day})</span></h3><table class="cf">` + r(t('wk_rev'), sum('rev')) + r(t('wk_gross'), sum('gross')) + r(t('wk_fixed'), sum('fixed'), 1) + r(t('wk_waste'), sum('waste'), 1) + (sum('training') ? r(t('f_training'), sum('training'), 1) : '') +
+      `<tr class="tot"><td>${t('wk_net')}</td><td class="n ${sum('net') >= 0 ? 'pos' : 'neg'}">${money(sum('net'))}</td></tr></table>` + (first.startCash != null ? `<div class="mut">${t('wk_cash', money(first.startCash), money(last.cash))}${ok ? '' : ' ✗'}</div>` : '') +
+      `<h3>${t('cat_title')}</h3><table><tr><th></th><th class="n">${t('revenue')}</th><th class="n">${t('gross')}</th><th class="n">${t('gm')}</th><th></th></tr>` +
+      cats.map((c, i) => `<tr><td>${i + 1}. ${c.e} ${esc(CM.nm(FX[c.fx]))}</td><td class="n">${money(c.rev)}</td><td class="n">${money(c.g)}</td><td class="n">${Math.round(c.g / c.rev * 100)}%</td><td><button class="sm" data-gop="1">${t('go_price')}</button></td></tr>`).join('') + '</table>';
   }
   function reportPanel(el) {
     const s = S(), h = s.history[s.history.length - 1];
-    el.innerHTML = head('📊 ' + t('report')) + (h ? `<div>${t('day', h.day)} · ${t('revenue')} <b>${money(h.rev)}</b> · ${t('net')} <b class="${h.net >= 0 ? 'pos' : 'neg'}">${money(h.net)}</b> · ${t('customers')} ${h.cust}</div>` : `<div style="opacity:.7">${CM.lang === 'zh' ? '第一天打烊後會有報表。' : 'Reports appear after the first closing.'}</div>`) +
-      chart(s.history) + `<div style="margin-top:8px">${t('assets')}: <b>${money(CM.assets(s))}</b></div>` +
-      `<h3 style="margin:12px 0 4px">${t('goal')}</h3>` + CM.GOALS.map(g => `<div>${s.goals[g.day] === true ? '✅' : s.goals[g.day] === false ? '❌' : '⏳'} ${esc(CM.nm(g))}</div>`).join('');
-    bindClose(el);
+    el.innerHTML = head('📊 ' + t('report')) + (h ? `<div>${t('day', h.day)} · ${t('revenue')} <b>${money(h.rev)}</b> · ${t('net')} <b class="${h.net >= 0 ? 'pos' : 'neg'}">${money(h.net)}</b> · ${t('customers')} ${h.cust}</div>` : `<div style="opacity:.7">${zh() ? '第一天打烊後會有報表。' : 'Reports appear after the first closing.'}</div>`) +
+      chart(s.history) + `<div style="margin-top:8px">${t('assets')}: <b>${money(CM.assets(s))}</b></div>` + week(s) +
+      `<h3>${t('goal')}</h3>` + CM.GOALS.map(g => `<div>${s.goals[g.day] === true ? '✅' : s.goals[g.day] === false ? '❌' : '⏳'} ${esc(CM.nm(g))}</div>`).join('');
+    bindClose(el); el.querySelectorAll('[data-gop]').forEach(b => b.onclick = () => UI.open('prices'));
+  }
+  const CMP_ICON = { pricey: '💸', soldout: '❓', notsold: '🚫', wait: '⏳', dirty: '🧹' };
+  function cmpLine([key, n]) { const [k, pid] = key.split(':'), nm = pid ? CM.pname(pid) : '';
+    const what = k === 'pricey' ? t('th_pricey', nm) : k === 'soldout' ? (zh() ? nm + '賣完了' : nm + ' sold out') : k === 'notsold' ? (zh() ? '店裡沒賣' + nm : nm + ' not sold here') : k === 'wait' ? t('r_wait') : t('r_dirty');
+    const fix = k === 'soldout' && pid === 'coffee' ? t('fix_beans') : t('fix_' + k);
+    return `<div>${pid ? icon(pid) : ''} ${CMP_ICON[k] || ''} <b>${esc(what)}</b> ×${n} <span class="mut">${esc(fix)}</span></div>`; }
+  function staffRep(r) {
+    if (!r.staff || !r.staff.length) return '';
+    return `<h3>${t('staff_rep')}</h3>` + r.staff.map(x => { const L = [];
+      if (x.saved) L.push(t('c_fastpay', x.saved)); if (x.auto) L.push(t('c_autostock', x.auto)); if (x.bean || x.extra) L.push(t('c_barista', money(x.bean * P.coffee.cost + x.extra), x.bean)); if (x.fresh) L.push(t('c_fresh', x.fresh));
+      if (x.greet) L.push(t('c_greeter', x.greet)); if (x.owl >= 1) L.push(t('c_owl', Math.round(x.owl))); if (x.broke) L.push(t('c_broke', x.broke));
+      return `<div class="srep"><b>👤 ${esc(x.name)}</b> <span class="tag">${t('st_lvl', x.lvl)}</span> <span class="mut">${x.trained ? '🎓 ' + (zh() ? '受訓完成' : 'trained') : x.worked === false ? t('shift_off') : t('st_day', Math.round(x.xp), x.energy)}</span>${L.map(l => `<div class="mut">· ${esc(l)}</div>`).join('')}</div>`; }).join('');
   }
   // end-of-day report (pauses the game until continued)
   UI.dayReport = function (r) {
     UI.setMode(null); UI.hideFx(); UI.modal = 'dayrep'; const el = $('modal'); el.classList.remove('hidden'); el.style.maxWidth = ''; el.scrollTop = 0;
     const row = (k, v, neg) => `<tr><td>${t(k)}</td><td class="n ${neg ? 'neg' : ''}">${neg && v ? '−' : ''}${money(v)}</td></tr>`;
-    const list = (a, f) => a.length ? a.map(([id, n]) => `<div>${icon(id)} ${esc(CM.pname(id))} × ${n}${f || ''}</div>`).join('') : '<div style="opacity:.6">—</div>';
-    const w = CM.WEATHER[r.tmrWeather], ev = r.tmrEvent && CM.EVENTS.find(e => e.id === r.tmrEvent);
-    const fl = r.flow || {}, order = ['sales', 'fees', 'fxsold', 'orders', 'fixtures', 'upgrade', 'rent', 'wages', 'power'];
-    const cf = r.startCash == null ? '' : `<h3 style="margin:10px 0 4px">${t('cash_flow')}</h3><table class="cf"><tr><td>${t('cf_start')}</td><td class="n">${money(r.startCash)}</td></tr>` +
+    const remedy = id => { const b = sim().backCount(id), on = sim().carried().has(id); return !on ? t('fix_notsold') : id === 'coffee' && !b ? t('fix_beans') : !b ? t('back') + ' 0 ' + t('fix_soldout') : ''; };
+    const list = (a, f, rem) => a.length ? a.map(([id, n]) => `<div>${icon(id)} ${esc(CM.pname(id))} × ${n}${f || ''}${rem ? ` <span class="mut">${esc(remedy(id))}</span>` : ''}</div>`).join('') : '<div style="opacity:.6">—</div>';
+    const w = CM.WEATHER[r.tmrWeather], ev = r.tmrEvent && CM.EVENTS.find(e => e.id === r.tmrEvent), fz = r.fest && CM.FESTIVALS.find(f => f.id === r.fest.id);
+    const fl = r.flow || {}, order = ['sales', 'fees', 'fxsold', 'clearance', 'orders', 'fixtures', 'upgrade', 'training', 'rent', 'wages', 'power'];
+    const cf = r.startCash == null ? '' : `<h3>${t('cash_flow')}</h3><table class="cf"><tr><td>${t('cf_start')}</td><td class="n">${money(r.startCash)}</td></tr>` +
       order.filter(k => fl[k]).map(k => `<tr><td>${t('f_' + k)}</td><td class="n ${fl[k] < 0 ? 'neg' : 'pos'}">${fl[k] < 0 ? '−' : '+'}${money(Math.abs(fl[k]))}</td></tr>`).join('') +
       `<tr class="tot"><td>${t('cf_end')}</td><td class="n">${money(r.cash)}</td></tr></table>`;
     const rs = r.reasons || {}, rkeys = ['soldout', 'notsold', 'pricey', 'wait', 'dirty', 'happy'].filter(k => rs[k]);
     const repLine = r.repStart == null ? '' : `<div style="margin-top:4px">${t('rep_change', Math.round(r.repStart), Math.round(r.repV))}</div>` +
       (rkeys.length ? `<div style="font-size:13px;opacity:.85">${t('reasons_title')}: ${rkeys.map(k => `<span class="tag ${k === 'happy' ? '' : 'warn'}">${t('r_' + k)} ×${rs[k]}</span>`).join('')}</div>` : '');
-    el.innerHTML = `<h2><span>🌙 ${t('day', r.day)} · ${t('end_day')}</span></h2>` + (r.bankrupt ? `<div class="neg" style="font-weight:700;margin-bottom:8px">💸 ${esc(t('bankrupt'))}</div>` : r.cash < 0 ? `<div class="neg" style="font-weight:700;margin-bottom:8px">${esc(t('debt_warn'))} (${r.debtDays}/3)</div>` : '') + `<div class="rep-grid"><div><table>` + row('revenue', r.rev) + row('cogs', r.cogs, 1) + `<tr><td><b>${t('gross')}</b></td><td class="n"><b>${money(r.gross)}</b></td></tr>` +
-      row('rent', r.rent, 1) + row('wages', r.wages, 1) + row('power', r.power, 1) + row('waste', r.waste, 1) + (r.fees ? row('fees', r.fees) : '') +
+    const lostBox = r.lostN == null ? '' : `<h3>${t('lost_title')}</h3><div>${t('lost_line', r.lostN, Math.round(100 * r.lostN / Math.max(1, r.lostN + r.soldN)), `<b class="neg">${money(r.lostV)}</b>`)}</div>` + (r.walk ? `<div class="mut">${t('walkout', r.walk)}</div>` : '');
+    el.innerHTML = `<h2><span>🌙 ${t('day', r.day)} · ${t('end_day')}</span></h2>` + (r.bankrupt ? `<div class="neg" style="font-weight:700;margin-bottom:8px">💸 ${esc(t('bankrupt'))}</div>` : r.cash < 0 ? `<div class="neg" style="font-weight:700;margin-bottom:8px">${esc(t('debt_warn'))} (${r.debtDays}/3)</div>` : '') +
+      (fz ? `<div class="festbox">${fz.icon} ${esc(t('fest_soon', '', CM.nm(fz), r.fest.inDays, fz.pids.map(CM.pname).join('、'), r.fest.sugg))}</div>` : '') +
+      `<div class="rep-grid"><div><table>` + row('revenue', r.rev) + row('cogs', r.cogs, 1) + `<tr><td><b>${t('gross')}</b></td><td class="n"><b>${money(r.gross)}</b></td></tr>` +
+      row('rent', r.rent, 1) + row('wages', r.wages, 1) + row('power', r.power, 1) + row('waste', r.waste, 1) + (r.training ? row('f_training', r.training, 1) : '') + (r.fees ? row('fees', r.fees) : '') +
       `</table><div style="font-size:12px;opacity:.7;margin-top:4px">${esc(t('net_note'))}</div><div style="margin-top:8px">${t('net')}: <span class="net ${r.net >= 0 ? 'pos' : 'neg'}">${money(r.net)}</span></div><div style="margin-top:4px">${t('cash')}: <b>${money(r.cash)}</b></div>` +
       `<div style="margin-top:4px">${t('customers')}: <b>${r.cust}</b> · ${t('sat')}: <b>${Math.round(r.sat)}</b></div>` + repLine + cf +
       (r.wasteN ? `<div style="margin-top:4px;color:#b8402a">${t('expired', r.wasteN)}</div>` : '') + chart(S().history) +
-      `</div><div><b>${t('best')}</b>${list(r.best)}<div style="height:8px"></div><b>${t('missed')}</b>${list(r.missed)}<div style="height:8px"></div><b>${t('worst')}</b>${list(r.complaints, CM.lang === 'zh' ? '（嫌貴）' : ' (too pricey)')}` +
+      `</div><div>${r.cmp && r.cmp.length ? `<h3 style="margin-top:0">${t('cmp_title')}</h3>` + r.cmp.map(cmpLine).join('') : ''}${lostBox}` +
+      `<h3>${t('best')}</h3>${list(r.best)}<h3>${t('missed')}</h3>${list(r.missed, '', true)}` + staffRep(r) +
       `<div style="height:10px"></div><b>${t('weather_tmr')}</b>: ${w.icon} ${esc(CM.nm(w))}` + (ev ? `<div>🎪 <b>${t('event_tmr')}</b>: ${esc(CM.nm(ev))}</div>` : '') + (r.rivalSoon ? `<div style="color:#b8402a">⚠️ ${esc(t('rival_open', CM.nm(CM.RIVAL)))}</div>` : '') +
       r.goals.map(g => `<div style="margin-top:6px;font-weight:700;color:${g.ok ? '#2c7a42' : '#b8402a'}">${g.ok ? '🏆 ' + t('goal_ok', g.text) : '❌ ' + t('goal_fail', g.text)}</div>`).join('') +
-      `</div></div><div style="text-align:right;margin-top:12px"><button class="pri" id="r-go" style="font-size:17px">${r.final ? t('final') + ' ▶' : t('next_day', r.day + 1) + ' ▶'}</button></div>`;
+      `</div></div><div class="foot"><button class="pri" id="r-go" style="font-size:17px">${r.final ? t('final') + ' ▶' : t('next_day', r.day + 1) + ' ▶'}</button></div>`;
     $('r-go').onclick = () => { CM.sfx.click(); $('modal').classList.add('hidden'); UI.modal = null; r.final ? UI.finalScreen() : CM.main.nextDay(); };
   };
   UI.finalScreen = function () {
     const s = S(), a = CM.assets(s), grade = a >= 300000 ? 'S' : a >= 220000 ? 'A' : a >= 180000 ? 'B' : a >= 120000 ? 'C' : 'D';
     UI.modal = 'final'; const el = $('modal'); el.classList.remove('hidden');
-    el.innerHTML = `<h2>🏁 ${s.debtDays >= 3 ? esc(t('bankrupt')) : t('final')}</h2><div style="text-align:center;font-size:20px">${t('assets')}: <b>${money(a)}</b><div style="font-size:72px;font-weight:900;color:#c8902a;text-shadow:0 3px 0 #7a4a24">${grade}</div>${t('grade')}</div>` +
+    el.innerHTML = `<h2>🏁 ${s.debtDays >= 3 ? esc(t('bankrupt')) : t('final')}${s.easy ? ' · ' + t('easy_tag') : ''}</h2><div style="text-align:center;font-size:20px">${t('assets')}: <b>${money(a)}</b><div style="font-size:72px;font-weight:900;color:#c8902a;text-shadow:0 3px 0 #7a4a24">${grade}</div>${t('grade')}</div>` +
       chart(s.history) + CM.GOALS.map(g => `<div>${s.goals[g.day] ? '✅' : '❌'} ${esc(CM.nm(g))}</div>`).join('') +
       `<div style="text-align:right;margin-top:12px"><button class="pri" id="f-new">${t('play_again')}</button></div>`;
     $('f-new').onclick = () => { localStorage.removeItem('cm_save'); CM.main.leaving = true; location.reload(); };
@@ -232,10 +317,10 @@
     el.innerHTML = head('⚙️ ' + t('menu')) + `<div style="display:flex;flex-direction:column;gap:9px;max-width:420px">` +
       `<div style="font-size:12px;opacity:.7">${t('autosave_note')}</div><button id="mn-save">💾 ${t('save')}</button><button id="mn-lang">🌐 ${t('lang')}</button><button id="mn-snd">${CM.sfx.on ? '🔊 ' + t('sound_on') : '🔇 ' + t('sound_off')}</button>` +
       `<button id="mn-24" ${can24 ? '' : 'disabled'}>🌙 ${t('open24')} · ${money(30000)} ${s.open24 ? '✅' : s.day < 10 ? '(' + t('locked_day', 10) + ')' : ''}</button>` +
-      `<button id="mn-tut">❓ ${CM.lang === 'zh' ? '教學' : 'Tutorial'}</button><button class="warn" id="mn-title">🏠 ${t('quit_title')}</button></div>`;
+      `<button id="mn-tut">❓ ${zh() ? '教學' : 'Tutorial'}</button><button class="warn" id="mn-title">🏠 ${t('quit_title')}</button></div>`;
     bindClose(el);
     $('mn-save').onclick = () => { CM.sim.save(); UI.toast(t('saved')); };
-    $('mn-lang').onclick = () => { CM.lang = CM.lang === 'zh' ? 'en' : 'zh'; localStorage.setItem('cm_lang', CM.lang); UI.applyLang(); };
+    $('mn-lang').onclick = () => { CM.lang = zh() ? 'en' : 'zh'; localStorage.setItem('cm_lang', CM.lang); UI.applyLang(); };
     $('mn-snd').onclick = () => { CM.sfx.toggle(); menuPanel(el); };
     $('mn-24').onclick = () => { if (s.cash < 30000) return UI.toast(t('no_money')); s.cash -= 30000; sim().addFlow('upgrade', -30000); s.open24 = true; menuPanel(el); };
     $('mn-tut').onclick = () => { UI.close(); s.tutorial = 0; UI.tutorial(CM.main.speed); };
@@ -282,7 +367,8 @@
   UI.endTutorial = () => { S().tutorial = t('tut').length; $('tut').classList.add('hidden'); CM.main.setSpeed(UI.tutPrev == null ? 1 : UI.tutPrev); UI.tutPrev = null; };
 
   // in-page confirm (native dialogs can be blocked or auto-cancelled)
-  UI.confirm = (title, text, ok, cancel, okText) => { const el = $('confirm'); el.classList.remove('hidden');
-    el.innerHTML = `<h2><span>${esc(title)}</span></h2><p>${esc(text)}</p><div style="display:flex;gap:8px;justify-content:flex-end"><button id="cf-n">${t('cancel')}</button><button class="warn" id="cf-y">${okText || t('confirm')}</button></div>`;
-    $('cf-n').onclick = () => { el.classList.add('hidden'); if (cancel) cancel(); }; $('cf-y').onclick = () => { el.classList.add('hidden'); ok(); }; $('cf-n').focus(); };
+  UI.confirm = (title, text, ok, cancel, okText) => UI.choose(title, text, [{ label: t('cancel'), fn: cancel }, { label: okText || t('confirm'), cls: 'warn', fn: ok }]);
+  UI.choose = (title, text, opts) => { const el = $('confirm'); el.classList.remove('hidden');
+    el.innerHTML = `<h2><span>${esc(title)}</span></h2><p>${esc(text)}</p><div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">${opts.map((o, i) => `<button class="${o.cls || ''}" data-ch="${i}">${esc(o.label)}</button>`).join('')}</div>`;
+    el.querySelectorAll('[data-ch]').forEach(b => b.onclick = () => { el.classList.add('hidden'); const f = opts[+b.dataset.ch].fn; if (f) f(); }); el.querySelector('[data-ch]').focus(); };
 })();

@@ -76,7 +76,10 @@ for n, d in [('water', 'a clear plastic bottle of mineral water with a light blu
              ('batteries', 'a blister pack of two AA batteries, plain orange and black'),
              ('newspaper', 'a folded newspaper with grey columns (no readable text)'),
              ('magazine', 'a glossy colourful magazine with a smiling cover photo shape (no readable text)'),
-             ('candy', 'a small bag of colourful fruit candies')]:
+             ('candy', 'a small bag of colourful fruit candies'),
+             ('giftchoc', 'a heart-shaped red gift box of chocolates tied with a pink ribbon'),
+             ('zongzi', 'just two small pyramid-shaped rice dumplings wrapped in green bamboo leaves and tied with string, nothing else: no table, no stall, no sign, no ground'),
+             ('mooncake', 'two round golden-brown baked mooncakes with a plain flower pattern pressed on top, one cut to show the filling')]:
     add('products', 'p_' + n, d.capitalize() + '.' + PI)
 
 # ---- people: full body, standing, front view facing the viewer slightly to the left

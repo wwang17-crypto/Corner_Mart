@@ -66,12 +66,11 @@
     const c0 = S.fixtures.find(f => f.type === 'counter'); if (c0) { const b = sim.behindOf(c0)[0]; list.push({ d: b[0] + b[1] + 0.3, owner: { x: b[0] + 0.5, y: b[1] + 0.5 } }); }
     list.sort((a, b) => a.d - b.d);
     for (const it of list) { if (it.f) fixture(it.f, S, sim); else if (it.c) person(it.c, 'cust_' + it.c.type, now); else if (it.a) person(it.a, it.a.s.look ? 'npc_staff' : 'npc_staff', now); else person(Object.assign({ back: false, dir: 1 }, it.owner), 'npc_owner', now, true); }
-    // bubbles on top
-    // speech bubbles: lift any that would overlap one already placed
+    // thought bubbles on top: lift any that would overlap one already placed
     const placed = [];
-    for (const c of sim.R.cust.filter(c => c.bubble).sort((a, b) => (b.x + b.y) - (a.x + a.y))) { const [x, y] = R.iso(c.x, c.y); g.font = '15px system-ui'; const w = g.measureText(c.bubble.text).width + 18; let by = y - 110;
+    for (const th of sim.R.thoughts.slice().sort((a, b) => (b.x + b.y) - (a.x + a.y))) { const [x, y] = R.iso(th.x, th.y); g.font = '15px system-ui'; const txt = thoughtText(th), w = g.measureText(txt).width + 18; let by = y - 110;
       for (let k = 0; k < 6; k++) { const hit = placed.find(r => Math.abs(r.x - x) < (r.w + w) / 2 && Math.abs(r.y - by) < 27); if (!hit) break; by = hit.y - 28; }
-      placed.push({ x, y: by, w }); bubble(c, by); }
+      placed.push({ x, y: by, w }); bubble(th, x, y, by, txt); }
     if (R.ghost) ghost(S, sim);
     // floats
     R.floats = R.floats.filter(f => (f.t -= 1 / 60) > 0);
@@ -150,7 +149,7 @@
       });
     }
     // warnings: an empty slot that is supposed to hold something
-    const empty = f.slots.some(sl => sl.pid && sl.pid !== 'coffee' && !sl.items.length && !sl.cooking), cooking = f.slots.some(sl => sl.cooking);
+    const empty = f.slots.some(sl => sl.pid && (sl.pid === 'coffee' ? !sim.backCount('coffee') : !sl.items.length && !sl.cooking)), cooking = f.slots.some(sl => sl.cooking);
     if (empty || cooking) { const x = b.x + b.w / 2, y = b.y + 6; g.fillStyle = cooking ? '#f0a030' : '#e04a3a'; g.beginPath(); g.arc(x, y, 11, 0, 7); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke(); g.fillStyle = '#fff'; g.font = 'bold 15px system-ui'; g.textAlign = 'center'; g.fillText(cooking ? '♨' : '!', x, y + 5); }
   }
   function person(a, name, now, fixed) {
@@ -163,12 +162,15 @@
     const flip = back ? (a.dir || 0) < 0 : (a.dir || 0) > 0; if (flip) g.scale(-1, 1);
     g.drawImage(i, -w / 2, -H, w, H); g.restore();
   }
-  function bubble(c, by) {
-    const [x, y] = R.iso(c.x, c.y), b = c.bubble; g.font = '15px system-ui'; const tw = g.measureText(b.text).width + 18, bx = x - tw / 2;
-    g.globalAlpha = Math.min(1, b.t * 2); g.fillStyle = b.kind === 'happy' ? '#fffbe8' : b.kind === 'angry' ? '#ffe3dc' : '#eef3ff';
-    g.strokeStyle = b.kind === 'happy' ? '#c9a640' : b.kind === 'angry' ? '#d0583c' : '#7a8ab8'; g.lineWidth = 2;
+  const TH_ICON = { pricey: '💸', grumble: '💬', missing: '❓', wait: '⏳', dirty: '🧹', new: '✨', happy: '😊' };
+  const thoughtText = th => TH_ICON[th.kind] + ' ' + CM.t('th_' + th.kind, th.pid ? CM.pname(th.pid) : '') + (th.n > 1 ? ' ×' + th.n : '');
+  function bubble(th, x, y, by, txt) {
+    const good = th.kind === 'happy' || th.kind === 'new', bad = th.kind === 'pricey' || th.kind === 'wait' || th.kind === 'grumble';
+    g.font = '15px system-ui'; const tw = g.measureText(txt).width + 18, bx = x - tw / 2;
+    g.globalAlpha = Math.min(1, th.t * 2); g.fillStyle = good ? '#fffbe8' : bad ? '#ffe3dc' : '#eef3ff';
+    g.strokeStyle = good ? '#c9a640' : bad ? '#d0583c' : '#7a8ab8'; g.lineWidth = 2;
     rr(bx, by, tw, 25, 9); g.fill(); g.stroke(); if (by > y - 112) { g.beginPath(); g.moveTo(x - 5, by + 25); g.lineTo(x, by + 32); g.lineTo(x + 5, by + 25); g.fill(); }
-    g.fillStyle = '#3a2a1a'; g.textAlign = 'center'; g.fillText(b.text, x, by + 18); g.globalAlpha = 1;
+    g.fillStyle = '#3a2a1a'; g.textAlign = 'center'; g.fillText(txt, x, by + 18); g.globalAlpha = 1;
   }
   function rr(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
   function litter(l) {

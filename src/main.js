@@ -5,10 +5,11 @@
   const SPEEDS = [0, 1, 2, 4, 8];
   const M = CM.main = { speed: 0, started: false };
   M.setSpeed = s => { M.speed = s; if (s) M.prevSpeed = s; };
+  M.effSpeed = () => (M.speed && !UI.modalBlocks() ? M.speed : 0); // what the clock is really doing (any open panel pauses it)
   const clock = () => { const m = sim.S.minute; return String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(Math.floor(m % 60)).padStart(2, '0'); };
 
-  function start(load) {
-    const ok = load ? sim.load() : sim.newGame(); if (!ok) { sim.newGame(); }
+  function start(load, easy) {
+    const ok = load ? sim.load() : sim.newGame(easy); if (!ok) { sim.newGame(easy); }
     $('title').classList.add('hidden'); ['hud', 'dock', 'info'].forEach(id => $(id).classList.remove('hidden'));
     M.started = true; UI.applyLang(); CM.sfx.resume(); fit(); history.pushState({ cm: 1 }, '');
     if (sim.S.report) { M.speed = 1; UI.dayReport(sim.S.report); return; }
@@ -29,18 +30,20 @@
   function frame(now) {
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
     if (M.started) {
-      if (M.speed > 0 && !UI.modalBlocks()) { let m = dt * MIN_PER_SEC * SPEEDS[M.speed]; while (m > 0) { const s = Math.min(1, m); sim.tick(s); m -= s; } }
+      if (M.effSpeed() > 0) { let m = dt * MIN_PER_SEC * SPEEDS[M.speed]; while (m > 0) { const s = Math.min(1, m); sim.tick(s); m -= s; }
+        sim.R.thoughts = sim.R.thoughts.filter(x => (x.t -= dt) > 0); } // bubbles last a real-time moment at any speed, and hold still while paused
       events();
       R.draw(sim.S, sim, now); UI.hud();
     }
     M.frames = (M.frames || 0) + 1; M.useTimer ? setTimeout(() => frame(performance.now()), 16) : requestAnimationFrame(frame);
   }
-  UI.modalBlocks = () => UI.modal === 'dayrep' || UI.modal === 'final';
+  UI.modalBlocks = () => !!UI.modal || !$('confirm').classList.contains('hidden');
   function events() {
     const ev = sim.R.events.splice(0);
     for (const e of ev) {
       if (e.type === 'toast') UI.toast(e.text, e.long);
-      else if (e.type === 'sale') { CM.sfx.sale(); saleFloat(e.x, e.y, e.sum); UI.fxDirty = true; }
+      else if (e.type === 'sale') { CM.sfx.sale(); saleFloat(e.x, e.y, e.sum, e.q); UI.fxDirty = true; }
+      else if (e.type === 'lvl') { const a = sim.R.staffA.find(x => x.s === e.s); if (a) floatAt(a.x, a.y, '⬆ Lv' + e.s.lvl, '#9be37a'); CM.sfx.sale(); }
       else if (e.type === 'door') CM.sfx.door();
       else if (e.type === 'truck') { CM.sfx.truck(); UI.fxDirty = true; }
       else if (e.type === 'hour') sim.save(); // autosave every game hour
@@ -50,8 +53,10 @@
   // stack floating texts that start close together instead of drawing them on top of each other
   function floatAt(x, y, text, col) { const n = R.floats.filter(f => f.t > 0.9 && Math.abs(f.x - x) < 2 && Math.abs(f.y - y) < 2).length; R.floats.push({ x, y, text, t: 1.4, col, lift: n * 20 }); }
   M.floatAt = floatAt;
-  function saleFloat(x, y, sum) { const f = R.floats.find(f => f.sum && f.t > 0.5 && Math.abs(f.x - x) < 2.5 && Math.abs(f.y - y) < 2.5);
-    if (f) { f.sum += sum; f.text = '+' + CM.money(f.sum); f.t = Math.max(f.t, 1.2); return; } floatAt(x, y, '+' + CM.money(sum)); R.floats[R.floats.length - 1].sum = sum; }
+  // sales at the same till within the same game hour add up into one number, labelled with how many sales and which hour
+  function saleFloat(x, y, sum, q) { const hr = Math.floor(sim.S.minute / 60) % 24, f = R.floats.find(f => f.sum && f.q === q && f.hr === hr && f.t > 0.5);
+    if (f) { f.sum += sum; f.n++; f.text = '+' + CM.money(f.sum) + '（' + t('sale_n', f.n) + ' · ' + t('sale_h', hr) + '）'; f.t = Math.max(f.t, 1.2); return; }
+    floatAt(x, y, '+' + CM.money(sum)); Object.assign(R.floats[R.floats.length - 1], { sum, n: 1, q, hr }); }
 
   // ---------------- input ----------------
   M.rotateGhost = () => { const gh = R.ghost; if (!gh) return; gh.rot = 1 - gh.rot; if (gh.x != null) gh.err = sim.canPlace(gh.type, gh.x, gh.y, gh.rot, gh.moving); };
@@ -89,7 +94,7 @@
       if (e.code === 'Escape') {
         if (!$('confirm').classList.contains('hidden')) $('confirm').classList.add('hidden');
         else if (UI.tutOpen()) UI.endTutorial();
-        else if (R.ghost) { R.ghost = null; UI.palette(); } else if (UI.modal && !UI.modalBlocks()) UI.close(); else if (UI.mode) UI.setMode(null); else UI.hideFx();
+        else if (R.ghost) { R.ghost = null; UI.palette(); } else if (UI.modal && !UI.modalFixed()) UI.close(); else if (UI.mode) UI.setMode(null); else UI.hideFx();
       }
       else if (e.code === 'KeyR' && R.ghost) M.rotateGhost();
       else if (e.code === 'Space' && !/BUTTON/.test(document.activeElement && document.activeElement.tagName)) { e.preventDefault(); M.speed = M.speed ? 0 : (M.prevSpeed || 1); }
@@ -120,15 +125,16 @@
     R.init($('cv')); setupInput(); UI.applyLang();
     const ti = CM.ASSET_URLS && CM.ASSET_URLS.title_store; if (ti) $('title').style.backgroundImage = `url(${ti.u})`;
     $('t-cont').disabled = !sim.hasSave();
-    $('t-new').onclick = () => { if (sim.hasSave()) return UI.confirm(t('new_title'), t('new_confirm'), () => start(false)); start(false); };
+    const pickDiff = () => UI.choose(t('diff_title'), t('diff_text'), [{ label: t('cancel') }, { label: t('diff_easy'), fn: () => start(false, true) }, { label: t('diff_std'), cls: 'pri', fn: () => start(false, false) }]);
+    $('t-new').onclick = () => { if (sim.hasSave()) return UI.confirm(t('new_title'), t('new_confirm'), pickDiff); pickDiff(); };
     $('t-cont').onclick = () => start(true);
     $('t-lang').onclick = () => { CM.lang = CM.lang === 'zh' ? 'en' : 'zh'; localStorage.setItem('cm_lang', CM.lang); UI.applyLang(); };
-    addEventListener('pagehide', () => { if (M.started && !UI.modalBlocks()) sim.save(); });
+    addEventListener('pagehide', () => { if (M.started && !UI.modalFixed()) sim.save(); });
     addEventListener('popstate', () => { if (!M.started || M.leaving) return; history.pushState({ cm: 1 }, ''); const sp = M.speed; M.speed = 0;
       UI.confirm(t('leave_title'), t('leave_text'), () => { sim.save(); M.leaving = true; history.go(-2); }, () => { M.speed = sp; }, t('leave')); });
     addEventListener('beforeunload', e => { if (M.started && !M.leaving) { sim.save(); e.preventDefault(); e.returnValue = ''; } });
     addEventListener('resize', () => setTimeout(fit, 30)); fit();
-    if (new URLSearchParams(location.search).has('autostart')) start(new URLSearchParams(location.search).get('autostart') === 'load');
+    const as = new URLSearchParams(location.search).get('autostart'); if (as) start(as === 'load', as === 'easy');
     requestAnimationFrame(frame);
     setInterval(() => { if (performance.now() - last > 250) { M.useTimer = true; frame(performance.now()); } }, 250); // background / headless tabs get no animation frames
   });

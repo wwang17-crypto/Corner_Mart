@@ -10,12 +10,12 @@ window.CM = window.CM || {};
     ['milktea',   '奶茶',     'Milk tea',      'fridge', 15, 30, 0, 12, 1],
     ['cola',      '可樂',     'Cola',          'fridge', 14, 30, 0, 12, 1],
     ['sports',    '運動飲料', 'Sports drink',  'fridge', 15, 30, 0, 12, 3],
-    ['milk',      '鮮奶',     'Fresh milk',    'fridge', 22, 40, 4, 3, 1],
+    ['milk',      '鮮奶',     'Fresh milk',    'fridge', 22, 40, 4, 1, 1],
     ['beer',      '啤酒',     'Beer',          'fridge', 28, 50, 0, 12, 5],
-    ['onigiri',   '飯糰',     'Rice ball',     'chill',  14, 30, 1, 3, 1],
-    ['bento',     '便當',     'Lunch box',     'chill',  45, 85, 1, 3, 1],
-    ['sandwich',  '三明治',   'Sandwich',      'chill',  18, 35, 2, 3, 1],
-    ['salad',     '沙拉',     'Salad',         'chill',  25, 55, 1, 3, 4],
+    ['onigiri',   '飯糰',     'Rice ball',     'chill',  14, 30, 1, 1, 1],
+    ['bento',     '便當',     'Lunch box',     'chill',  45, 85, 1, 1, 1],
+    ['sandwich',  '三明治',   'Sandwich',      'chill',  18, 35, 2, 1, 1],
+    ['salad',     '沙拉',     'Salad',         'chill',  25, 55, 1, 1, 4],
     ['teaegg',    '茶葉蛋',   'Tea egg',       'hot',    5,  13, 0, 10, 1],
     ['bun',       '肉包',     'Meat bun',      'hot',    12, 25, 0, 10, 2],
     ['oden',      '關東煮',   'Oden',          'hot',    20, 45, 0, 10, 6],
@@ -27,14 +27,48 @@ window.CM = window.CM || {};
     ['noodles',   '泡麵',     'Cup noodles',   'shelf',  16, 32, 0, 12, 1],
     ['chocolate', '巧克力',   'Chocolate',     'shelf',  15, 30, 0, 12, 3],
     ['candy',     '水果糖',   'Fruit candy',   'shelf',  8,  18, 0, 12, 1],
-    ['bread',     '麵包',     'Bread',         'shelf',  14, 30, 3, 3, 1],
+    ['bread',     '麵包',     'Bread',         'shelf',  14, 30, 3, 1, 1],
     ['umbrella',  '雨傘',     'Umbrella',      'shelf',  45, 99, 0, 6, 2],
     ['tissues',   '面紙',     'Tissues',       'shelf',  12, 25, 0, 12, 4],
     ['batteries', '電池',     'Batteries',     'shelf',  35, 69, 0, 6, 7],
-    ['newspaper', '報紙',     'Newspaper',     'rack',   7,  15, 1, 3, 1],
-    ['magazine',  '雜誌',     'Magazine',      'rack',   45, 90, 7, 6, 5]];
+    ['newspaper', '報紙',     'Newspaper',     'rack',   7,  15, 1, 1, 1],
+    ['magazine',  '雜誌',     'Magazine',      'rack',   45, 90, 7, 6, 5],
+    // festival goods (day 99 = only around their festival, see CM.FESTIVALS): dearer to buy, sell hugely for a few days, then hardly at all
+    ['giftchoc',  '巧克力禮盒', 'Chocolate gift box', 'shelf', 70, 120, 0, 6, 99],
+    ['zongzi',    '粽子',     'Rice dumpling', 'chill',  28, 50, 3, 1, 99],
+    ['mooncake',  '月餅',     'Mooncake',      'shelf',  34, 60, 0, 6, 99]];
   CM.PRODUCTS = {}; CM.PORDER = [];
   for (const [id, zh, en, kind, cost, price, life, pack, day] of P) { CM.PRODUCTS[id] = { id, zh, en, kind, cost, price, life, pack, day }; CM.PORDER.push(id); }
+
+  // ---- festivals (30-day calendar, compressed): their goods can be ordered from 3 days before; demand builds 2 days before, peaks on the day,
+  // collapses the day after (leftovers are marked down to half price automatically). boost = extra demand for ordinary goods in the same window.
+  CM.FESTIVALS = [
+    { id: 'valentine', day: 8, zh: '情人節', en: "Valentine's Day", pids: ['giftchoc'], boost: { chocolate: 2.2, magazine: 1.3 }, icon: '💝' },
+    { id: 'dragon', day: 16, zh: '端午節', en: 'Dragon Boat Festival', pids: ['zongzi'], boost: { greentea: 1.4, sports: 1.4 }, icon: '🐉' },
+    { id: 'moon', day: 24, zh: '中秋節', en: 'Mid-Autumn Festival', pids: ['mooncake'], boost: { beer: 1.8, cola: 1.4, chips: 1.4 }, icon: '🥮' }];
+  for (const f of CM.FESTIVALS) for (const id of f.pids) CM.PRODUCTS[id].fest = f;
+  CM.festFactor = dd => dd < -2 ? 0 : dd === -2 ? 0.35 : dd === -1 ? 0.7 : dd === 0 ? 1 : dd === 1 ? 0.12 : 0.04;
+  // can it be ordered / shelved on this day? festival goods: from 3 days before the festival (and while any are left)
+  CM.avail = (id, day) => { const p = CM.PRODUCTS[id]; return p.fest ? day >= p.fest.day - 3 && day <= p.fest.day : p.day <= day; };
+
+  // ---- staff: three stats (1-5), a level (1-5) with experience, one inborn trait (good and bad side), skills picked on level-up
+  CM.TRAITS = {
+    none:    { zh: '沒有特別', en: 'Nothing special', dz: '—', de: '—' },
+    quick:   { zh: '手腳快但粗心', en: 'Quick but careless', dz: '速度 +25%；補貨時 6% 機率摔壞 1 件（算報廢）', de: 'Speed +25%; 6% chance to break 1 item when restocking (counts as waste)', spd: 1.25, breakage: 0.06 },
+    kind:    { zh: '親切但慢', en: 'Friendly but slow', dz: '在班時客人滿意度 +15%；結帳 −15%', de: 'Customers +15% satisfaction on their shift; checkout −15%', sat: 11, pay: 0.85 },
+    nightp:  { zh: '夜型人', en: 'Night person', dz: '晚班效率 +30%；早班 −20%', de: 'Evening shift +30%; day shift −20%', eve: 1.3, day: 0.8 },
+    student: { zh: '學生打工', en: 'Student', dz: '薪水 −30%；只能排晚班；經驗 +50%', de: 'Wage −30%; evening shift only; +50% experience', wage: 0.7, eveOnly: true, xp: 1.5 },
+    vet:     { zh: '老手', en: 'Veteran', dz: '從 2 級起跳、帶 1 個技能；薪水 +15%', de: 'Starts at level 2 with one skill; wage +15%', wage: 1.15 }};
+  CM.TRAIT_ORDER = ['none', 'none', 'quick', 'kind', 'nightp', 'student', 'vet'];
+  CM.SKILLS = {
+    fastpay:   { zh: '快手結帳', en: 'Fast checkout', icon: '⚡', dz: '結帳速度 +20%（在旁幫忙裝袋也快 30%）；排隊滿了客人會再等一下，在班時客人多等 30% 才走', de: 'Checkout +20% faster (bagging for the owner 30% faster); when the line is full people wait a moment instead of leaving; customers wait 30% longer' },
+    autostock: { zh: '自動補架', en: 'Auto restock', icon: '🧺', dz: '一般店員等貨架快空了才補；有這個技能的低於 30% 就補、快一倍，顧收銀台沒客人時也會去補', de: 'Clerks normally refill a shelf once it is nearly empty; with this skill from 30% down, twice as fast, even slipping away from an empty till' },
+    barista:   { zh: '咖啡師', en: 'Barista', icon: '☕', dz: '在班時每杯咖啡省 20% 豆子；咖啡漲價 5 元內客人不會嫌貴', de: 'Coffee uses 20% fewer beans; up to +NT$5 on coffee without losing customers' },
+    fresh:     { zh: '鮮食管家', en: 'Fresh-food keeper', icon: '🍙', dz: '17 點後當天到期的鮮食自動打 7 折；打烊時 4 成到期鮮食以進價出清（不算報廢）', de: 'After 17:00 fresh food expiring today is 30% off; at closing 40% of expiring fresh food is sold off at cost instead of wasted' },
+    greeter:   { zh: '親切招呼', en: 'Warm welcome', icon: '😊', dz: '在班時客人滿意度 +10%；有上班的日子口碑額外 +2', de: 'Customers +10% satisfaction on their shift; +2 reputation each day they work' },
+    owl:       { zh: '夜貓子', en: 'Night owl', icon: '🦉', dz: '排晚班不會累；20–6 點來客 +15%', de: 'No fatigue on the evening shift; +15% customers 20:00–6:00' }};
+  CM.XPN = [0, 50, 130, 210, 290]; // experience needed to go from level n to n+1
+  CM.staffSpeed = s => 0.7 + 0.15 * s.spd; // x1.15 at speed 3
 
   // ---- fixtures. size = tiles along its long side (depth is always 1); slots = product kinds it holds, cap = items per slot;
   // price = buy cost, power = daily electricity; flip = sprite drawn facing the other way (so every sprite's front faces lower-right at rot 0)
@@ -92,7 +126,7 @@ window.CM = window.CM || {};
 
   CM.STAFF_NAMES = { zh: ['小美', '阿傑', '小芸', '阿凱', '佩佩', '小宇', '阿芳', '志明', '春嬌', '小安'], en: ['Mia', 'Jay', 'Yun', 'Kai', 'Pei', 'Yu', 'Fang', 'Ming', 'Joy', 'Ann'] };
   CM.RIVAL = { zh: '星光超商', en: 'StarLite Mart', day: 8 };
-  CM.START = { cash: 60000, rent: 2000, wage: 900, days: 30, rep: 50 };
+  CM.START = { cash: 60000, rent: 2000, wage: 900, days: 30, rep: 50, easyRent: 1500 };
   CM.GOALS = [ // checked at the end of the day
     { day: 7, zh: '第 7 天結束時現金達 NT$65,000', en: 'Have NT$65,000 cash at the end of day 7', test: s => s.cash >= 65000 },
     { day: 14, zh: '第 14 天結束時口碑達 60', en: 'Reach 60 reputation by the end of day 14', test: s => s.rep >= 60 },
@@ -122,7 +156,7 @@ window.CM = window.CM || {};
       tut: ['歡迎來到巷口小舖！你剛頂下這間小店。每天 6:00 開門、24:00 打烊。',
         '點貨架或冰箱可以「補貨」或「換商品」。每天開門前，夜班會自動把倉庫的貨補上架；營業中賣完了，按右邊「全部補貨」一次補滿。',
         '倉庫的貨靠「訂貨」：明早 6 點到，急件 2 小時到但貴 50%。鮮食會過期，參考「日銷」別訂太多。咖啡也要訂咖啡豆。',
-        '客人會排隊結帳。隊伍太長就到「擺設」加一台收銀台，再雇店員來顧。地上有垃圾記得點一下清掉。',
+        '客人會排隊結帳，頭上的泡泡會告訴你他們在想什麼（太貴、沒貨、排太久）。隊伍一直很長，再加收銀台、雇店員；雇人前先看「員工」裡的固定成本和毛利，薪水每天都要付。',
         '打烊後有報表和現金流水。打烊時連續 3 天現金為負就會破產。30 天內把小店經營起來吧！'],
       tut_next: '下一步', tut_done: '開始營業',
       speed_lbl: ['暫停', '1×', '2×', '4×', '8×'], new_confirm: '開新店會覆蓋目前的存檔，確定嗎？', lang_btn: 'EN',
@@ -141,7 +175,31 @@ window.CM = window.CM || {};
       net_note: '淨利只算「賣掉的商品」的進價；今天訂的貨（包括明天才到的）是在下方現金流水裡付的，不會算進今天淨利。',
       late_express: '22:00 後不能叫急件（來不及送）', closing_clock: '打烊中', queue_tip: '排隊 {0} 人！加一台收銀台並雇店員顧',
       no_day_shift: '⚠️ 早班（6–15）沒有店員', no_eve_shift: '⚠️ 晚班（15–24）沒有店員', go_order_all: '📦 倉庫空了：去訂貨', all_full: '貨架都是滿的',
-      leave_title: '離開遊戲？', leave_text: '進度已自動存檔，下次可以「繼續經營」。', leave: '離開', day_start: '第 {0} 天開門了（1× 速度）', ghost_hint: '移動滑鼠或點店裡的地板選位置'
+      leave_title: '離開遊戲？', leave_text: '進度已自動存檔，下次可以「繼續經營」。', leave: '離開', day_start: '第 {0} 天開門了（1× 速度）', ghost_hint: '移動滑鼠或點店裡的地板選位置',
+      // round 3
+      th_pricey: '{0}太貴', th_missing: '沒有{0}', th_wait: '排太久了', th_dirty: '店裡好髒', th_new: '{0}新品不錯', th_happy: '買到了', th_grumble: '{0}有點貴',
+      pack_adj: '箱裝 {0}：已調整為 {1}（多 {2} 件 +{3}）', shortage: '缺貨／快不夠', fill_target: '補到目標量', today_sold: '今日售', product: '商品', target_note: '目標量：日銷 × 天數（鮮食 1 天、其他 2 天）− 現有',
+      out_order: '📦 {0} 格賣完、倉庫沒貨：去訂貨', unshelved: '未上架：{0}（點貨架「換商品」放上去）', night_fill: '夜班補上架 {0} 件', night_fill_staff: '（晚班店員多補 {0} 件）',
+      paused_modal: '⏸ 面板開著時暫停', over_sugg: '建議 ≤ {0}',
+      cmp_title: '客人抱怨 Top 3', lost_title: '缺貨與流失', lost_line: '想買沒買到 {0} 件（流失率 {1}%），錯失營收 {2}', walkout: '空手離開 {0} 人',
+      fix_pricey: '→ 降價', fix_soldout: '→ 訂貨／補貨', fix_notsold: '→ 上架這項商品', fix_wait: '→ 加收銀台、雇店員', fix_dirty: '→ 撿垃圾、放回收站', fix_beans: '→ 訂咖啡豆',
+      sale_n: '{0} 筆', sale_h: '{0} 點',
+      // staff
+      st_sta: '體力', st_spd: '速度', st_frd: '親和', st_lvl: 'Lv{0}', st_xp: '經驗 {0}/{1}', st_energy: '精神', st_trait: '特質', st_skills: '技能', st_noskill: '還沒有技能（升級時三選一）',
+      shift_off: '休假', shift_train: '明天受訓', train: '訓練', train_cost: '訓練 {0}', train_pick: '要加強哪一項？訓練會佔掉明天一整班，完成後升 1 級、該屬性 +1。', train_ok: '{0} 明天去受訓', train_max: '已滿級',
+      lvl_up: '{0} 升到 {1} 級！到「員工」選一個新技能', pick_skill: '⬆ 升級了！選一個技能：', learned: '{0} 學會了「{1}」',
+      fixed_cost: '每日固定成本 {0}（租金 {1} ＋ 薪水 {2} ＋ 電費 {3}）', avg_gross: '近 {0} 日平均毛利 {1}', after_hire: '雇用後固定成本 {0}', cost_warn: '⚠️ 固定成本比毛利高，雇人前先確定生意夠',
+      coverage: '本班覆蓋', cov_till: '收銀', cov_stock: '補貨', cov_serve: '服務', next_pool: '應徵者每 3 天換一批，下次：第 {0} 天', eve_only: '只能排晚班',
+      wage_up: '每升 1 級日薪 +8%', staff_rep: '👥 員工表現', st_day: '+{0} 經驗 · 精神 {1}%',
+      c_fastpay: '快手結帳：留住 {0} 位差點排隊走掉的客人', c_autostock: '自動補架：補上快空的貨架 {0} 件', c_barista: '咖啡師：多賺 {0}（省豆 {1} 份）', c_fresh: '鮮食管家：少報廢 {0} 件',
+      c_greeter: '親切招呼：{0} 位客人滿意度 +10%，口碑 +2', c_owl: '夜貓子：夜間多約 {0} 位客人', c_broke: '粗心：摔壞 {0} 件', c_tired: '太累了：效率只有 {0}%',
+      f_training: '員工訓練', f_clearance: '鮮食員工價出清',
+      // festivals / clearance
+      fest_soon: '{0} {1}還有 {2} 天！{3}需求會大增，建議進貨約 {4} 件', fest_today: '{0} 今天是{1}！{2}賣最好的一天', fest_after: '{0}過了：剩下的{1}已自動 5 折清倉', clear_tag: '清倉', fest_tag: '節慶',
+      // checklist / difficulty / panels
+      check_title: '開店清單', ck_fx: '點一個貨架：補貨、換商品', ck_order: '「訂貨」：下明天的貨', ck_price: '「價格」：看看售價', ck_staff: '「員工」：看排班與成本', ck_open: '按 ▶ 開門營業', ck_next: '下一步：{0}', ck_hide: '收起',
+      diff_title: '選擇難度', diff_text: '輕鬆：客人多一點、比較不嫌貴、鮮食多放 1 天、租金 1,500。標準：原本的挑戰。', diff_easy: '🌱 輕鬆（新手）', diff_std: '🏪 標準', easy_tag: '輕鬆',
+      week_title: '近 7 日損益', wk_rev: '營業額', wk_gross: '毛利', wk_fixed: '租金＋薪水＋電費', wk_waste: '報廢', wk_net: '淨利', wk_cash: '現金 {0} → {1}（流水加總相符 ✓）', cat_title: '品類毛利排行（近 7 日）', go_price: '調價', yest: '昨日', gm: '毛利率', need_fest: '節慶商品要先放上貨架（點貨架「換商品」）'
     },
     en: {
       title: 'Corner Mart', subtitle: '巷口小舖 · a nostalgic convenience-store sim', new_game: 'New store', cont: 'Continue', lang: '中文',
@@ -166,7 +224,7 @@ window.CM = window.CM || {};
       tut: ['Welcome to Corner Mart! You just took over this little shop. It opens at 6:00 and closes at 24:00.',
         'Click a shelf or fridge to Restock it or Change the product. Before opening, the night shift puts stock out by itself; when things sell out during the day, press "Restock all" on the right.',
         'Stock comes from Order: it arrives at 6:00 tomorrow, or in 2 hours by express for 50% more. Fresh food expires, so use the "Per day" column. Coffee needs beans too.',
-        'Customers line up to pay. If the line gets long, add a second checkout in Layout and hire a clerk for it. Click litter on the floor to clean it.',
+        'Customers line up to pay; their thought bubbles tell you what they think (too pricey, sold out, waiting too long). If the line stays long, add a checkout and hire a clerk, but check fixed costs vs gross profit in Staff first: wages are paid every day.',
         'After closing you get a report with the cash flow. Three closings in a row with negative cash means bankruptcy. Build the shop up in 30 days!'],
       tut_next: 'Next', tut_done: 'Open the shop',
       speed_lbl: ['Pause', '1×', '2×', '4×', '8×'], new_confirm: 'A new store overwrites the current save. Continue?', lang_btn: '中',
@@ -185,10 +243,30 @@ window.CM = window.CM || {};
       net_note: 'Net profit only counts what the goods you sold cost. Stock bought today (including tomorrow\'s delivery) is paid in the cash flow below and isn\'t part of today\'s profit.',
       late_express: 'No express orders after 22:00 (too late to deliver)', closing_clock: 'Closing', queue_tip: '{0} in line! Add a checkout and hire a clerk for it',
       no_day_shift: '⚠️ Nobody on the day shift (6–15)', no_eve_shift: '⚠️ Nobody on the evening shift (15–24)', go_order_all: '📦 Stock room empty: order', all_full: 'Shelves are full',
-      leave_title: 'Leave the game?', leave_text: 'Your progress is saved; use Continue next time.', leave: 'Leave', day_start: 'Day {0} is open (1× speed)', ghost_hint: 'Move the mouse or tap the floor to pick a spot'
+      leave_title: 'Leave the game?', leave_text: 'Your progress is saved; use Continue next time.', leave: 'Leave', day_start: 'Day {0} is open (1× speed)', ghost_hint: 'Move the mouse or tap the floor to pick a spot',
+      th_pricey: '{0}? Too pricey', th_missing: 'No {0}?', th_wait: 'This line…', th_dirty: 'So messy', th_new: 'New {0}, nice', th_happy: 'Got it', th_grumble: '{0} is a bit pricey',
+      pack_adj: 'Case of {0}: rounded to {1} (+{2} items, +{3})', shortage: 'Out / running low', fill_target: 'Fill to target', today_sold: 'Today', product: 'Product', target_note: 'Target: per day × days (fresh 1, others 2) − what you have',
+      out_order: '📦 {0} slots sold out, none in stock: order', unshelved: 'Not on a shelf: {0} (use Change on a shelf)', night_fill: 'The night shift put {0} items out', night_fill_staff: ' (evening clerks added {0})',
+      paused_modal: '⏸ Paused while a panel is open', over_sugg: 'suggest ≤ {0}',
+      cmp_title: 'Top 3 complaints', lost_title: 'Missed sales', lost_line: '{0} items wanted but not bought ({1}% lost), {2} of sales missed', walkout: '{0} left with nothing',
+      fix_pricey: '→ lower the price', fix_soldout: '→ order / restock', fix_notsold: '→ put it on a shelf', fix_wait: '→ add a checkout, hire a clerk', fix_dirty: '→ pick up litter, add bins', fix_beans: '→ order coffee beans',
+      sale_n: '{0} sales', sale_h: '{0}:00',
+      st_sta: 'Stamina', st_spd: 'Speed', st_frd: 'Charm', st_lvl: 'Lv{0}', st_xp: 'XP {0}/{1}', st_energy: 'Energy', st_trait: 'Trait', st_skills: 'Skills', st_noskill: 'No skills yet (pick 1 of 3 on level-up)',
+      shift_off: 'Day off', shift_train: 'Training tomorrow', train: 'Train', train_cost: 'Train {0}', train_pick: 'Which stat? Training takes tomorrow\'s whole shift; then +1 level and +1 to that stat.', train_ok: '{0} trains tomorrow', train_max: 'Max level',
+      lvl_up: '{0} reached level {1}! Pick a new skill in Staff', pick_skill: '⬆ Level up! Pick a skill:', learned: '{0} learned "{1}"',
+      fixed_cost: 'Fixed cost per day {0} (rent {1} + wages {2} + power {3})', avg_gross: 'Avg. gross profit, last {0} days {1}', after_hire: 'Fixed cost after hiring {0}', cost_warn: '⚠️ Fixed costs are above gross profit: make sure trade is there before hiring',
+      coverage: 'Shift coverage', cov_till: 'Till', cov_stock: 'Restock', cov_serve: 'Service', next_pool: 'New applicants every 3 days; next on day {0}', eve_only: 'Evenings only',
+      wage_up: 'Wage +8% per level', staff_rep: '👥 Staff', st_day: '+{0} XP · energy {1}%',
+      c_fastpay: 'Fast checkout: kept {0} customers who nearly walked out of the line', c_autostock: 'Auto restock: refilled {0} items on nearly empty shelves', c_barista: 'Barista: {0} extra ({1} portions of beans saved)', c_fresh: 'Fresh-food keeper: {0} fewer items wasted',
+      c_greeter: 'Warm welcome: {0} customers +10% satisfaction, +2 reputation', c_owl: 'Night owl: about {0} extra night customers', c_broke: 'Careless: broke {0} items', c_tired: 'Tired: working at {0}%',
+      f_training: 'Staff training', f_clearance: 'Fresh food sold off to staff',
+      fest_soon: '{0} {1} in {2} days! {3} will sell big: order about {4}', fest_today: "{0} It's {1}! The best day for {2}", fest_after: '{0} is over: leftover {1} marked down 50%', clear_tag: 'Clearance', fest_tag: 'Festival',
+      check_title: 'Opening checklist', ck_fx: 'Click a shelf: restock, change product', ck_order: 'Order: tomorrow\'s stock', ck_price: 'Prices: check them', ck_staff: 'Staff: shifts and costs', ck_open: 'Press ▶ to open', ck_next: 'Next: {0}', ck_hide: 'Hide',
+      diff_title: 'Difficulty', diff_text: 'Easy: a few more customers, less fussy about prices, fresh food keeps 1 more day, rent 1,500. Standard: the full challenge.', diff_easy: '🌱 Easy', diff_std: '🏪 Standard', easy_tag: 'Easy',
+      week_title: 'Last 7 days', wk_rev: 'Sales', wk_gross: 'Gross profit', wk_fixed: 'Rent + wages + power', wk_waste: 'Waste', wk_net: 'Net profit', wk_cash: 'Cash {0} → {1} (matches the daily cash flows ✓)', cat_title: 'Gross profit by category (7 days)', go_price: 'Prices', yest: 'Yest.', gm: 'Margin', need_fest: 'Put festival goods on a shelf first (Change on a shelf)'
     }};
   CM.lang = (localStorage.getItem('cm_lang') || 'zh');
-  CM.t = (k, ...a) => { let s = (CM.T[CM.lang] || CM.T.zh)[k]; if (s === undefined) s = CM.T.zh[k] !== undefined ? CM.T.zh[k] : k; if (typeof s === 'string') a.forEach((v, i) => { s = s.replace('{' + i + '}', v); }); return s; };
+  CM.t = (k, ...a) => { let s = (CM.T[CM.lang] || CM.T.zh)[k]; if (s === undefined) s = CM.T.zh[k] !== undefined ? CM.T.zh[k] : k; if (typeof s === 'string') a.forEach((v, i) => { s = s.replace('{' + i + '}', () => v); }); return s; };
   CM.pname = id => CM.PRODUCTS[id][CM.lang] || CM.PRODUCTS[id].zh;
   CM.nm = o => o[CM.lang] || o.zh;
   CM.money = n => 'NT$' + Math.round(n).toLocaleString('en-US');
