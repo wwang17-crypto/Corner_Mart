@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>巷口小舖 Corner Mart</title>
+<style>
+  :root { --paper: #fff7e6; --paper2: #f6e7c8; --ink: #3a2a1a; --wood: #8a5a32; --wood2: #b07a48; --green: #3f8a5a; --red: #c8503a; --gold: #e8b84a; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #20180f; color: var(--ink); font-family: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif; overflow: hidden; user-select: none; }
+  #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; border-radius: 6px; }
+  .hidden { display: none !important; }
+  button { font: inherit; cursor: pointer; border: 2px solid var(--wood); background: linear-gradient(#fffaf0, #f1dfbd); color: var(--ink); border-radius: 9px; padding: 5px 11px; box-shadow: 0 2px 0 var(--wood); }
+  button:hover { filter: brightness(1.05); } button:active { transform: translateY(1px); box-shadow: 0 1px 0 var(--wood); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.pri { background: linear-gradient(#7cc58f, #3f8a5a); color: #fff; border-color: #2c6a42; box-shadow: 0 2px 0 #2c6a42; }
+  button.warn { background: linear-gradient(#f0a08a, #c8503a); color: #fff; border-color: #8a3020; box-shadow: 0 2px 0 #8a3020; }
+  button.sm { padding: 2px 7px; font-size: 13px; border-radius: 7px; }
+  /* HUD */
+  #hud { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; background: rgba(255,247,230,.95); border: 2px solid var(--wood); border-radius: 14px; padding: 6px 14px; box-shadow: 0 3px 0 var(--wood), 0 6px 18px rgba(0,0,0,.35); z-index: 5; white-space: nowrap; }
+  #hud .k { font-size: 12px; opacity: .7; } #hud .v { font-weight: 700; font-size: 17px; }
+  #hud .sep { width: 2px; align-self: stretch; background: var(--paper2); }
+  #rep-bar { width: 90px; height: 10px; background: #e8d8b8; border-radius: 6px; overflow: hidden; display: inline-block; vertical-align: middle; }
+  #rep-bar i { display: block; height: 100%; background: linear-gradient(90deg, #e86a5a, #f0c040, #5ab870); }
+  #speed button { padding: 2px 8px; margin-left: 2px; } #speed button.on { background: linear-gradient(#ffd98a, #e8b84a); }
+  #dock { position: fixed; left: 12px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 9px; z-index: 5; }
+  #dock button { width: 74px; padding: 7px 4px; font-size: 15px; font-weight: 700; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  #dock button span { font-size: 22px; }
+  #dock button.on { background: linear-gradient(#ffd98a, #e8b84a); }
+  #info { position: fixed; right: 12px; top: 74px; width: 230px; z-index: 4; background: rgba(255,247,230,.92); border: 2px solid var(--wood); border-radius: 12px; padding: 8px 10px; font-size: 13px; box-shadow: 0 3px 0 var(--wood); }
+  #info b { font-size: 14px; }
+  /* panels */
+  .panel { position: fixed; z-index: 10; background: var(--paper); border: 3px solid var(--wood); border-radius: 16px; box-shadow: 0 4px 0 var(--wood), 0 12px 40px rgba(0,0,0,.5); padding: 14px 16px; max-height: 86vh; overflow: auto; }
+  .panel h2 { margin: 0 0 8px; font-size: 20px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .modal { left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(860px, 94vw); }
+  #fxp { right: 12px; bottom: 12px; width: 330px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; } th { text-align: left; font-size: 12px; opacity: .7; font-weight: 600; padding: 3px 4px; position: sticky; top: -14px; background: var(--paper); }
+  td { padding: 3px 4px; border-top: 1px solid #ecdcb8; vertical-align: middle; } td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .pi { width: 30px; height: 30px; object-fit: contain; vertical-align: middle; }
+  .qty { display: inline-flex; align-items: center; gap: 3px; } .qty b { min-width: 30px; text-align: center; display: inline-block; }
+  .grp td { background: var(--paper2); font-weight: 700; font-size: 13px; }
+  .slot { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid #ecdcb8; }
+  .bar { flex: 1; height: 9px; background: #ead9b6; border-radius: 6px; overflow: hidden; } .bar i { display: block; height: 100%; background: var(--green); }
+  .chooser { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; margin-top: 6px; }
+  .chooser button { display: flex; flex-direction: column; align-items: center; font-size: 12px; padding: 4px; }
+  #palette { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; gap: 7px; background: rgba(255,247,230,.96); border: 2px solid var(--wood); border-radius: 14px; padding: 8px; box-shadow: 0 3px 0 var(--wood); max-width: 96vw; overflow-x: auto; }
+  #palette button { width: 92px; display: flex; flex-direction: column; align-items: center; font-size: 12px; padding: 4px; }
+  #palette button img { height: 46px; max-width: 80px; object-fit: contain; }
+  #palette .hint { font-size: 12px; max-width: 170px; align-self: center; opacity: .8; }
+  #toasts { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); z-index: 20; display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; }
+  .toast { background: rgba(58,42,26,.92); color: #fff7e6; padding: 7px 14px; border-radius: 10px; font-size: 15px; animation: tin .25s ease-out; max-width: 70vw; text-align: center; }
+  @keyframes tin { from { opacity: 0; transform: translateY(-8px); } }
+  .rep-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .rep-grid table td.n { width: 110px; }
+  .net { font-size: 22px; font-weight: 800; } .pos { color: #2c7a42; } .neg { color: #b8402a; }
+  .tag { display: inline-block; padding: 1px 7px; border-radius: 8px; background: var(--paper2); font-size: 12px; margin: 2px; }
+  #tut { position: fixed; left: 100px; bottom: 16px; width: 360px; z-index: 12; }
+  #tut p { margin: 4px 0 10px; font-size: 15px; line-height: 1.5; }
+  /* title */
+  #title { position: fixed; inset: 0; z-index: 30; background: #1a1410 center/cover no-repeat; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 9vh; }
+  #title::before { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent 40%, rgba(20,12,6,.75)); }
+  #title > * { position: relative; }
+  #title h1 { margin: 0; font-size: clamp(40px, 7vw, 76px); color: #fff3d6; text-shadow: 0 4px 0 #7a4a24, 0 8px 22px rgba(0,0,0,.6); letter-spacing: 4px; }
+  #title .sub { color: #ffe9bf; font-size: 18px; margin: 6px 0 22px; text-shadow: 0 2px 6px #000; }
+  #title .btns { display: flex; gap: 12px; } #title button { font-size: 19px; padding: 9px 22px; }
+  .chart { display: flex; align-items: flex-end; gap: 4px; height: 90px; padding-top: 6px; } .chart div { flex: 1; background: var(--green); border-radius: 3px 3px 0 0; position: relative; min-height: 2px; } .chart div.neg { background: var(--red); }
+  .chart span { position: absolute; bottom: -16px; left: 0; right: 0; text-align: center; font-size: 10px; opacity: .7; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="cv"></canvas></div>
+
+<div id="hud" class="hidden">
+  <div><div class="k" id="h-day"></div><div class="v" id="h-time"></div></div>
+  <div class="sep"></div>
+  <div title=""><div class="k" id="h-wlbl"></div><div class="v" id="h-weather"></div></div>
+  <div class="sep"></div>
+  <div><div class="k" data-t="cash"></div><div class="v" id="h-cash"></div></div>
+  <div class="sep"></div>
+  <div><div class="k"><span data-t="rep"></span> <span id="h-repn"></span></div><div id="rep-bar"><i id="h-rep"></i></div></div>
+  <div class="sep" id="h-rsep"></div>
+  <div id="h-rival" class="hidden"><div class="k" data-t="rival_share"></div><div class="v" id="h-rv"></div></div>
+  <div class="sep"></div>
+  <div id="speed"></div>
+</div>
+<div id="dock" class="hidden"></div>
+<div id="info" class="hidden"></div>
+<div id="toasts"></div>
+<div id="fxp" class="panel hidden"></div>
+<div id="modal" class="panel modal hidden"></div>
+<div id="palette" class="hidden"></div>
+<div id="tut" class="panel hidden"></div>
+<div id="title"><h1 id="t-title"></h1><div class="sub" id="t-sub"></div><div class="btns"><button class="pri" id="t-new"></button><button id="t-cont"></button><button id="t-lang"></button></div></div>
+
+<script src="assets_data.js"></script>
+<script src="src/data.js"></script>
+<script src="src/sim.js"></script>
+<script src="src/render.js"></script>
+<script src="src/audio.js"></script>
+<script src="src/ui.js"></script>
+<script src="src/main.js"></script>
+</body>
+</html>

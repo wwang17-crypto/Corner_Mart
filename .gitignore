@@ -1,0 +1,4 @@
+tools/refs/
+.DS_Store
+__pycache__/
+_t_*.html

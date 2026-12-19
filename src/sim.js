@@ -1,0 +1,350 @@
+/* Store simulation: the clock, customers (arrive, find items, queue, pay, leave), stock with expiry dates, deliveries, staff,
+   litter, reputation, the rival store and the end-of-day accounts. Everything time-based runs in game minutes. */
+(function () {
+  const P = CM.PRODUCTS, FX = CM.FIXTURES, NEVER = 9999, OPEN = 360, CLOSE = 1440, CLOSE24 = 1800;
+  const rnd = Math.random, pick = a => a[(rnd() * a.length) | 0], clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const wpick = (items, w) => { let s = 0; for (const x of items) s += w(x); let r = rnd() * s; for (const x of items) { r -= w(x); if (r <= 0) return x; } return items[items.length - 1]; };
+  // product mood by hour band [6-9, 9-12, 12-14, 14-17, 17-20, 20-24, 0-6]
+  const HOURMOD = {
+    coffee: [2.2, 1.3, 1, 1, 0.6, 0.4, 0.6], onigiri: [1.8, 1, 1.4, 0.8, 0.8, 0.8, 1], bento: [0.3, 0.8, 2.4, 0.6, 1.6, 0.8, 0.4], sandwich: [1.8, 1, 1.4, 0.8, 0.6, 0.4, 0.4],
+    salad: [0.6, 0.8, 2, 0.8, 1.4, 0.6, 0.2], newspaper: [2.4, 1.4, 0.6, 0.3, 0.2, 0.1, 0.1], beer: [0.1, 0.2, 0.4, 0.6, 1.6, 2.4, 2], noodles: [0.5, 0.6, 1, 0.8, 1, 1.8, 2.4],
+    icecream: [0.3, 0.8, 1.2, 1.8, 1.2, 0.6, 0.3], popsicle: [0.3, 0.8, 1.2, 1.8, 1.2, 0.5, 0.2], oden: [0.6, 0.6, 1, 1.2, 1.6, 1.4, 1.2], milk: [2, 1.2, 0.6, 0.8, 0.8, 0.4, 0.3],
+    bread: [2.2, 1.2, 0.6, 0.8, 0.6, 0.3, 0.3], teaegg: [1.6, 1, 1, 1.2, 1, 0.8, 0.8], bun: [1.8, 1, 0.8, 1.2, 0.8, 0.6, 0.6] };
+
+  let S = null;            // saved state
+  const R = { cust: [], staffA: [], owner: null, nextId: 1, spawnAcc: 0, closing: false, ended: false, layoutVer: 0, queues: [], events: [] };
+  const dbg = k => { R.dbg = R.dbg || {}; R.dbg[k] = (R.dbg[k] || 0) + 1; };
+  const emit = (type, data) => R.events.push(Object.assign({ type }, data));  // picked up by the UI each frame
+
+  // ---------------- new game ----------------
+  function newGame() {
+    S = { v: 1, day: 1, minute: OPEN, cash: CM.START.cash, rep: CM.START.rep, W: 12, H: 9, fixtures: [], back: {}, transit: [], prices: {}, staff: [], candidates: [],
+      litter: [], weather: 'sunny', weatherTmr: rollWeather(), event: null, eventTmr: null, eventLeft: 0, today: blankDay(), history: [], lastSold: {}, goals: {},
+      rival: { open: false, promo: false }, tutorial: 0, open24: false, nextFx: 1 };
+    for (const id in P) S.prices[id] = P[id].price;
+    const put = (type, x, y, rot, prods) => { const f = addFixture(type, x, y, rot, true); (prods || []).forEach((pid, i) => { f.slots[i].pid = pid; }); return f; };
+    put('counter', 8, 5, 0);
+    put('fridge', 0, 1, 0, ['water', 'greentea', 'cola']);
+    put('chiller', 0, 4, 0, ['onigiri', 'bento', 'sandwich']);
+    put('shelf', 3, 3, 1, ['chips', 'noodles', 'bread']);
+    put('shelf', 3, 6, 1, ['cookies', 'candy', null]);
+    put('hot', 5, 0, 1, ['teaegg', null]);
+    put('coffee', 7, 0, 1, ['coffee']);
+    put('rack', 0, 7, 0, ['newspaper', null]);
+    // opening stock: some cases in the stock room, shelves filled from it
+    const start = { water: 24, greentea: 24, cola: 24, onigiri: 12, bento: 6, sandwich: 6, chips: 12, noodles: 12, bread: 6, cookies: 12, candy: 12, teaegg: 20, newspaper: 6, milktea: 12 };
+    for (const id in start) addBack(id, start[id], 1);
+    for (const f of S.fixtures) for (const sl of f.slots) if (sl.pid && sl.pid !== 'coffee') { if (P[sl.pid].kind === 'hot') { const n = takeBack(sl.pid, FX[f.type].cap); for (let i = 0; i < n; i++) sl.items.push(S.day); } else restockSlot(f, sl, true); }
+    S.candidates = rollCandidates();
+    resetRuntime(); emit('toast', { text: CM.t('opened') });
+    return S;
+  }
+  const blankDay = () => ({ rev: 0, cogs: 0, waste: 0, fees: 0, cust: 0, satSum: 0, missed: {}, sold: {}, complaints: {} });
+  function rollWeather() { const r = rnd(); return r < 0.5 ? 'sunny' : r < 0.7 ? 'hot' : r < 0.88 ? 'rain' : 'cold'; }
+  function rollCandidates() {
+    const names = CM.STAFF_NAMES[CM.lang] || CM.STAFF_NAMES.zh, out = [];
+    for (let i = 0; i < 3; i++) { const skill = rnd() < 0.55 ? 0 : rnd() < 0.75 ? 1 : 2; out.push({ name: pick(names), skill, wage: CM.START.wage + skill * 350, look: rnd() < 0.5 ? 0 : 1 }); }
+    return out;
+  }
+  function resetRuntime() { R.cust = []; R.staffA = []; R.spawnAcc = 0; R.closing = false; R.ended = !!S.report; R.layoutVer++; rebuildGrid(); }
+
+  // ---------------- fixtures & grid ----------------
+  function cellsOf(f) { const n = FX[f.type].size, out = []; for (let i = 0; i < n; i++) out.push(f.rot === 0 ? [f.x, f.y + i] : [f.x + i, f.y]); return out; }
+  function frontOf(f) { return cellsOf(f).map(([x, y]) => f.rot === 0 ? [x + 1, y] : [x, y + 1]); }
+  function behindOf(f) { return cellsOf(f).map(([x, y]) => f.rot === 0 ? [x - 1, y] : [x, y - 1]); }
+  const door = () => [S.W - 1, S.H - 2], outside = () => [S.W + 1.2, S.H - 2];
+  let grid = null; // 0 free, 1 fixture, 2 reserved (behind a counter)
+  function rebuildGrid() {
+    grid = new Uint8Array(S.W * S.H);
+    for (const f of S.fixtures) { for (const [x, y] of cellsOf(f)) grid[y * S.W + x] = 1; if (f.type === 'counter') for (const [x, y] of behindOf(f)) if (inside(x, y) && !grid[y * S.W + x]) grid[y * S.W + x] = 2; }
+    buildQueues();
+  }
+  const inside = (x, y) => x >= 0 && y >= 0 && x < S.W && y < S.H;
+  const free = (x, y) => inside(x, y) && grid[y * S.W + x] === 0;
+  function canPlace(type, x, y, rot, ignore) {
+    const f = { type, x, y, rot }, cells = cellsOf(f), front = frontOf(f), [dx, dy] = door();
+    const occ = new Set(); for (const g of S.fixtures) if (g !== ignore) { for (const [a, b] of cellsOf(g)) occ.add(a + ',' + b); if (g.type === 'counter') for (const [a, b] of behindOf(g)) occ.add(a + ',' + b); }
+    for (const [a, b] of cells) if (!inside(a, b) || occ.has(a + ',' + b) || (a === dx && b === dy)) return 'cant_place';
+    if (type !== 'plant' && type !== 'trash' && !front.some(([a, b]) => inside(a, b) && !occ.has(a + ',' + b) && !cells.some(c => c[0] === a && c[1] === b))) return 'cant_place';
+    if (type === 'counter') for (const [a, b] of behindOf(f)) if (!inside(a, b) || occ.has(a + ',' + b)) return 'cant_place';
+    // every fixture must still be reachable from the door
+    const g2 = new Uint8Array(S.W * S.H); for (const k of occ) { const [a, b] = k.split(',').map(Number); if (inside(a, b)) g2[b * S.W + a] = 1; }
+    for (const [a, b] of cells) g2[b * S.W + a] = 1; if (type === 'counter') for (const [a, b] of behindOf(f)) g2[b * S.W + a] = 1;
+    const seen = flood(g2, dx, dy), all = S.fixtures.filter(g => g !== ignore).concat([f]);
+    for (const g of all) { if (g.type === 'plant' || g.type === 'trash') continue; if (!frontOf(g).some(([a, b]) => inside(a, b) && seen[b * S.W + a])) return 'blocked_path'; }
+    return null;
+  }
+  function flood(g, sx, sy) { const seen = new Uint8Array(S.W * S.H), q = [[sx, sy]]; seen[sy * S.W + sx] = 1;
+    while (q.length) { const [x, y] = q.shift(); for (const [a, b] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) if (inside(a, b) && !g[b * S.W + a] && !seen[b * S.W + a]) { seen[b * S.W + a] = 1; q.push([a, b]); } }
+    return seen; }
+  function addFixture(type, x, y, rot, free_) {
+    const d = FX[type]; if (!free_) { if (S.cash < d.price) return null; S.cash -= d.price; }
+    const f = { id: S.nextFx++, type, x, y, rot, slots: [] };
+    for (let i = 0; i < d.slots; i++) f.slots.push({ pid: d.kind === 'coffee' ? 'coffee' : null, items: [], cooking: 0, cookDone: 0 });
+    S.fixtures.push(f); if (grid) rebuildGrid(); return f;
+  }
+  function sellFixture(f) {
+    if (f.type === 'counter' && S.fixtures.filter(g => g.type === 'counter').length <= 1) return 'need_counter';
+    for (const sl of f.slots) { for (const e of sl.items) addBackExp(sl.pid, e); sl.items = []; }
+    S.cash += Math.round(FX[f.type].price * 0.5); S.fixtures = S.fixtures.filter(g => g !== f); rebuildGrid(); rerouteAll(); return null;
+  }
+  function moveFixture(f, x, y, rot) { const e = canPlace(f.type, x, y, rot, f); if (e) return e; f.x = x; f.y = y; f.rot = rot; rebuildGrid(); rerouteAll(); return null; }
+
+  // ---------------- stock ----------------
+  // stock room: pid -> sorted list of expiry days. Hot food is stored raw (never expires) and gets today's date when heated.
+  function addBack(pid, n, dayArrive) { const p = P[pid], exp = p.kind === 'hot' || !p.life ? NEVER : dayArrive + p.life - 1; const a = S.back[pid] || (S.back[pid] = []); for (let i = 0; i < n; i++) a.push(exp); a.sort((x, y) => x - y); }
+  function addBackExp(pid, exp) { if (!pid || pid === 'coffee') return; const a = S.back[pid] || (S.back[pid] = []); a.push(P[pid].kind === 'hot' ? NEVER : exp); a.sort((x, y) => x - y); }
+  function takeBack(pid, n) { const a = S.back[pid] || []; const k = Math.min(n, a.length); a.splice(0, k); return k; }
+  const backCount = pid => (S.back[pid] || []).length;
+  function restockSlot(f, sl, silent) {
+    if (!sl.pid || sl.pid === 'coffee') return 0; const d = FX[f.type];
+    if (P[sl.pid].kind === 'hot') return cook(f, sl);
+    const need = d.cap - sl.items.length, a = S.back[sl.pid] || []; const k = Math.min(need, a.length);
+    if (k > 0) { sl.items.push(...a.splice(0, k)); sl.items.sort((x, y) => x - y); }
+    else if (!silent && need > 0) emit('toast', { text: CM.t('no_back') });
+    return k;
+  }
+  function cook(f, sl) {
+    if (sl.cooking) return 0; const need = FX[f.type].cap - sl.items.length, k = takeBack(sl.pid, need);
+    if (k <= 0) { if (need > 0) emit('toast', { text: CM.t('no_back') }); return 0; }
+    sl.cooking = k; sl.cookDone = S.minute + 15; return k;
+  }
+  function setSlot(f, i, pid) { const sl = f.slots[i]; if (sl.pid === pid) return; for (const e of sl.items) addBackExp(sl.pid, e); if (sl.cooking) { addBack(sl.pid, sl.cooking, S.day); sl.cooking = 0; } sl.items = []; sl.pid = pid; if (pid) restockSlot(f, sl, true); }
+  const carried = () => { const s = new Set(); for (const f of S.fixtures) for (const sl of f.slots) if (sl.pid) s.add(sl.pid); return s; };
+  function onShelf(pid) { let n = 0; for (const f of S.fixtures) for (const sl of f.slots) if (sl.pid === pid) n += sl.items.length + (sl.cooking || 0); return n; }
+  function inTransit(pid) { let n = 0; for (const t of S.transit) n += t.items[pid] || 0; return n; }
+  function order(items, express) {
+    let cost = 0, n = 0; for (const pid in items) { cost += items[pid] * P[pid].cost * (express ? 1.5 : 1); n += items[pid]; }
+    cost = Math.round(cost); if (!n) return null; if (cost > S.cash) return 'no_money';
+    S.cash -= cost; S.today.cogsPaid = (S.today.cogsPaid || 0) + cost;
+    S.transit.push({ at: express ? abs() + 120 : (S.day + 1) * 1440 + OPEN - 1, items: Object.assign({}, items), express: !!express });
+    emit('toast', { text: express ? CM.t('express_ok') : CM.t('ordered', n, cost.toLocaleString()) }); return null;
+  }
+  const abs = () => S.day * 1440 + S.minute;
+
+  // ---------------- pathing ----------------
+  function bfs(sx, sy, goals) { // goals: array of [x,y]; returns path of cells excluding start
+    const key = (x, y) => y * S.W + x, gs = new Set(goals.filter(([x, y]) => inside(x, y)).map(([x, y]) => key(x, y))); if (!gs.size) return null;
+    sx = clamp(Math.floor(sx), 0, S.W - 1); sy = clamp(Math.floor(sy), 0, S.H - 1);
+    const prev = new Int32Array(S.W * S.H).fill(-1), q = [key(sx, sy)]; prev[q[0]] = q[0];
+    while (q.length) { const c = q.shift(); if (gs.has(c)) { const path = []; let k = c; while (k !== prev[k]) { path.push([k % S.W, (k / S.W) | 0]); k = prev[k]; } return path.reverse(); }
+      const x = c % S.W, y = (c / S.W) | 0; for (const [a, b] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) { if (!free(a, b)) continue; const k = key(a, b); if (prev[k] < 0) { prev[k] = c; q.push(k); } } }
+    return null;
+  }
+  function walkTo(a, goals, then) { const p = bfs(a.x, a.y, goals); if (!p) return false; a.path = p; a.then = then; if (!p.length) { a.then = null; if (then) then(); } return true; } // already there: arrive now
+  function rerouteAll() { for (const c of R.cust) { if (c.state === 'shop') nextWant(c); else if (c.state === 'queue') { c.state = 'shop'; c.wants = []; nextWant(c); } } for (const s of R.staffA) { s.task = null; s.path = []; } }
+
+  // queue spots per counter: the cell in front of the till, then the nearest free cells (avoiding other fixtures' front cells when possible)
+  function buildQueues() {
+    R.queues = [];
+    const fronts = new Set(); for (const f of S.fixtures) if (f.type !== 'counter') for (const [x, y] of frontOf(f)) fronts.add(x + ',' + y);
+    for (const f of S.fixtures.filter(g => g.type === 'counter')) {
+      const start = frontOf(f).find(([x, y]) => free(x, y)); if (!start) { R.queues.push({ f, spots: [] }); continue; }
+      const spots = [start], seen = new Set([start + '']), q = [start];
+      while (q.length && spots.length < 7) { const [x, y] = q.shift(); for (const [a, b] of [[x, y + 1], [x + 1, y], [x, y - 1], [x - 1, y]]) { const k = a + ',' + b; if (seen.has(k) || !free(a, b)) continue; seen.add(k); q.push([a, b]); const [dx, dy] = door(); if (!fronts.has(k) && !(a === dx && b === dy)) spots.push([a, b]); if (spots.length >= 7) break; } }
+      R.queues.push({ f, spots, line: R.queues[R.queues.length] ? R.queues[R.queues.length].line : [] });
+    }
+    for (const q of R.queues) q.line = [];
+    for (const c of R.cust) if (c.state === 'queue') { c.state = 'shop'; c.wants = []; }
+  }
+
+  // ---------------- customers ----------------
+  function demandOf(pid, type) {
+    const p = P[pid], b = CM.band(S.minute / 60), w = CM.WEATHER[S.weather], ev = S.event && CM.EVENTS.find(e => e.id === S.event);
+    let d = (CM.CUSTOMERS[type].likes[pid] || 0) * (w.mods[pid] || 1) * ((ev && ev.mods && ev.mods[pid]) || 1) * (HOURMOD[pid] ? HOURMOD[pid][b] : 1);
+    d *= Math.pow(clamp(p.price / S.prices[pid], 0.5, 2), 1.4); // cheaper = more attractive
+    return p.day <= S.day ? d : 0;
+  }
+  function spawn() {
+    const b = CM.band(S.minute / 60), ev = S.event && CM.EVENTS.find(e => e.id === S.event);
+    const type = wpick(CM.CUST_ORDER, t => CM.CUSTOMERS[t].hours[b] * (ev && ev.who === t ? ev.mul : 1));
+    const T = CM.CUSTOMERS[type], [ox, oy] = outside(), likes = Object.keys(T.likes);
+    const n = T.n[0] + ((rnd() * (T.n[1] - T.n[0] + 1)) | 0), wants = [];
+    const have = carried(); // people mostly come for what this shop is known to sell
+    for (let i = 0; i < n; i++) { const c = likes.filter(p => !wants.includes(p)); if (!c.length) break; const w = x => demandOf(x, type) * (have.has(x) ? 1 : 0.2); const p = wpick(c, w); if (w(p) > 0) wants.push(p); }
+    if (!wants.length) return;
+    const c = { id: R.nextId++, type, x: ox + 0.5, y: oy + 0.5, path: [], state: 'enter', wants, basket: [], sat: 72, tol: T.tol * (1 + rnd() * 0.12) + (ev && ev.tol || 0), patience: T.patience, wait: 0, t: rnd() * 10, bubble: null, cnt: null, facing: 1, back: false };
+    c.path = [[S.W, S.H - 2], door()]; c.then = () => { c.state = 'shop'; nextWant(c); };
+    R.cust.push(c); S.today.cust++; emit('door', {});
+  }
+  function say(c, text, kind) { c.bubble = { text, kind, t: 2.2 }; }
+  function slotsFor(pid) { const out = []; for (const f of S.fixtures) f.slots.forEach((sl, i) => { if (sl.pid === pid) out.push({ f, sl, i }); }); return out; }
+  function nextWant(c) {
+    while (c.wants.length) {
+      const pid = c.wants[0], sl = slotsFor(pid);
+      if (!sl.length) { c.wants.shift(); miss(c, pid, 6); continue; }
+      const stocked = sl.filter(s => s.sl.pid === 'coffee' || s.sl.items.length > 0), use = stocked.length ? stocked : sl;
+      const goals = []; for (const s of use) for (const g of frontOf(s.f)) goals.push(g);
+      if (walkTo(c, goals, () => atShelf(c, pid))) return; c.wants.shift(); miss(c, pid, 6);
+    }
+    toCheckout(c);
+  }
+  function miss(c, pid, pen) { c.sat -= pen; S.today.missed[pid] = (S.today.missed[pid] || 0) + 1; say(c, CM.t('c_missing', CM.pname(pid)), 'sad'); }
+  function atShelf(c, pid) {
+    c.wants.shift();
+    const near = slotsFor(pid).filter(s => frontOf(s.f).some(([x, y]) => x === Math.floor(c.x) && y === Math.floor(c.y)));
+    const s = near.find(s => s.sl.pid === 'coffee' || s.sl.items.length) || near[0];
+    if (!s || (s.sl.pid !== 'coffee' && !s.sl.items.length)) { miss(c, pid, 14); c.wait = 0.6; c.state = 'browse'; return; }
+    const price = S.prices[pid], ok = price <= P[pid].price * c.tol;
+    if (!ok) { c.sat -= 12; S.today.complaints[pid] = (S.today.complaints[pid] || 0) + 1; say(c, CM.t('c_pricey', CM.pname(pid)), 'angry'); c.wait = 0.8; c.state = 'browse'; return; }
+    const qty = P[pid].kind === 'fridge' && rnd() < 0.15 && s.sl.items.length > 1 ? 2 : 1;
+    for (let i = 0; i < qty; i++) { const exp = s.sl.pid === 'coffee' ? NEVER : s.sl.items.shift(); c.basket.push({ pid, price, exp }); }
+    c.sat += 5 + (price < P[pid].price ? 3 : 0); c.wait = 0.7; c.state = 'browse'; c.face = s.f;
+  }
+  function toCheckout(c) {
+    if (!c.basket.length) { dbg('empty'); return leave(c); }
+    // impulse buys at the till: candy or tea eggs
+    const manned = R.queues.filter((q, i) => q.spots.length && staffAtCounter(i));
+    const qs = manned.length ? manned : R.queues.filter(q => q.spots.length);
+    if (!qs.length) { dbg('noq'); return leave(c); }
+    const q = qs.reduce((a, b) => a.line.length <= b.line.length ? a : b);
+    if (q.line.length >= q.spots.length) { dbg('qfull'); c.sat -= 10; say(c, CM.t('c_wait'), 'angry'); return leave(c, true); }
+    q.line.push(c); c.state = 'queue'; c.q = q; c.wait = 0; c.payT = 0; queueWalk(c);
+  }
+  function queueWalk(c) { const i = c.q.line.indexOf(c), spot = c.q.spots[Math.min(i, c.q.spots.length - 1)]; if (!spot) return; walkTo(c, [spot], null); c.spot = spot; }
+  function leave(c, dropBasket) {
+    if (dropBasket) for (const b of c.basket) putBack(b); if (dropBasket) c.basket = [];
+    c.state = 'leave'; if (c.q) { c.q.line = c.q.line.filter(x => x !== c); c.q.line.forEach(queueWalk); c.q = null; }
+    const [dx, dy] = door(), [ox, oy] = outside();
+    if (!walkTo(c, [[dx, dy]], () => { c.path = [[S.W, dy], [ox, oy]]; c.then = () => { c.gone = true; }; })) c.gone = true;
+    finishVisit(c);
+  }
+  function putBack(b) { if (b.pid === 'coffee') return; const sl = slotsFor(b.pid).find(s => s.sl.items.length < FX[s.f.type].cap); if (sl) { sl.sl.items.push(b.exp); sl.sl.items.sort((x, y) => x - y); } else addBackExp(b.pid, b.exp); }
+  function finishVisit(c) {
+    if (c.done) return; c.done = true;
+    const dirt = Math.min(15, S.litter.length * 3), plants = Math.min(3, S.fixtures.filter(f => f.type === 'plant').length);
+    if (dirt >= 9) say(c, CM.t('c_dirty'), 'sad');
+    const sat = clamp(c.sat - dirt + plants * 2, 0, 100);
+    S.today.satSum += sat; S.rep = clamp(S.rep + (sat - S.rep) * 0.025, 0, 100);
+    const bins = S.fixtures.filter(f => f.type === 'trash').length;
+    if (rnd() < 0.07 * Math.pow(0.5, bins) && S.litter.length < 10) { const cells = []; for (let y = 0; y < S.H; y++) for (let x = 0; x < S.W; x++) if (free(x, y)) cells.push([x, y]); const [x, y] = pick(cells); S.litter.push({ x: x + 0.2 + rnd() * 0.6, y: y + 0.2 + rnd() * 0.6, k: (rnd() * 3) | 0 }); }
+  }
+  function pay(c) {
+    let sum = 0; for (const b of c.basket) { sum += b.price; S.today.sold[b.pid] = (S.today.sold[b.pid] || 0) + 1; S.today.cogs += P[b.pid].cost; if (b.pid === 'coffee') S.cash -= P.coffee.cost; }
+    S.cash += sum; S.today.rev += sum; if (S.fixtures.some(f => f.type === 'atm') && rnd() < 0.12) { S.cash += 15; S.today.fees += 15; }
+    emit('sale', { x: c.x, y: c.y, sum }); say(c, CM.t('c_happy'), 'happy'); c.paid = true; dbg('paid');
+    c.q.line.shift(); c.q.line.forEach(queueWalk); c.q = null; c.basket = []; leave(c);
+  }
+
+  // ---------------- staff ----------------
+  const onShift = s => { const h = (S.minute / 60) % 24; return s.shift === 'day' ? h >= 6 && h < 15 : !(h >= 6 && h < 15); };
+  function staffAtCounter(i) { if (i === 0) return true; return R.staffA.filter(a => a.s && onShift(a.s)).length >= i; } // the owner always runs till 0
+  function syncStaff() {
+    // one actor per staff member on shift; the first ones run tills 1..n, the rest restock and clean
+    const want = S.staff.filter(onShift);
+    R.staffA = R.staffA.filter(a => want.includes(a.s));
+    for (const s of want) if (!R.staffA.find(a => a.s === s)) { const [dx, dy] = door(); R.staffA.push({ s, x: dx + 0.5, y: dy + 0.5, path: [], task: null, t: rnd() * 5, wait: 0 }); }
+    const counters = R.queues.length; R.staffA.forEach((a, i) => { a.till = i + 1 < counters ? i + 1 : -1; });
+  }
+  function staffTick(a, dt) {
+    if (a.path.length) return;
+    if (a.wait > 0) { a.wait -= dt; if (a.wait <= 0 && a.task) { a.task.done(); a.task = null; } return; }
+    if (a.till > 0) { const q = R.queues[a.till]; const b = q && behindOf(q.f).find(([x, y]) => inside(x, y)); if (b && (Math.floor(a.x) !== b[0] || Math.floor(a.y) !== b[1])) { a.x = b[0] + 0.5; a.y = b[1] + 0.5; } return; }
+    const sp = [1, 0.7, 0.45][a.s.skill];
+    // clean litter first, then the emptiest slot that has stock waiting
+    if (S.litter.length) { const l = S.litter[0]; if (walkTo(a, [[Math.floor(l.x), Math.floor(l.y)], [Math.floor(l.x) + 1, Math.floor(l.y)], [Math.floor(l.x), Math.floor(l.y) + 1]], null)) { a.task = { done: () => { S.litter = S.litter.filter(x => x !== l); } }; a.wait = 1.5 * sp; return; } }
+    let best = null, bv = 0.55;
+    for (const f of S.fixtures) for (const sl of f.slots) { if (!sl.pid || sl.pid === 'coffee' || sl.cooking) continue; const cap = FX[f.type].cap, fill = sl.items.length / cap; if (fill < bv && backCount(sl.pid) > 0) { bv = fill; best = { f, sl }; } }
+    if (best && walkTo(a, frontOf(best.f), null)) { a.task = { done: () => restockSlot(best.f, best.sl, true) }; a.wait = 3 * sp; return; }
+    if (!a.path.length && rnd() < 0.01) { const cells = []; for (let y = 0; y < S.H; y++) for (let x = 0; x < S.W; x++) if (free(x, y)) cells.push([x, y]); walkTo(a, [pick(cells)], null); }
+  }
+
+  // ---------------- movement ----------------
+  const SPEED = 0.42; // tiles per game minute
+  function step(a, dt) {
+    if (!a.path || !a.path.length) return true;
+    const [tx, ty] = a.path[0], gx = tx + 0.5, gy = ty + 0.5, dx = gx - a.x, dy = gy - a.y, d = Math.hypot(dx, dy), s = SPEED * dt * (a.fast || 1);
+    if (dx || dy) { a.dir = dx - dy; a.back = dx + dy < -0.01; }
+    if (d <= s) { a.x = gx; a.y = gy; a.path.shift(); if (!a.path.length && a.then) { const f = a.then; a.then = null; f(); } return !a.path.length; }
+    a.x += dx / d * s; a.y += dy / d * s; return false;
+  }
+
+  // ---------------- clock ----------------
+  function tick(dtMin) {
+    if (!S || R.ended) return;
+    const close = S.open24 ? CLOSE24 : CLOSE;
+    S.minute += dtMin;
+    // deliveries
+    for (const t of S.transit.slice()) if (t.at <= abs()) { let n = 0; for (const pid in t.items) { addBack(pid, t.items[pid], S.day); n += t.items[pid]; } S.transit = S.transit.filter(x => x !== t); emit('toast', { text: CM.t('truck', n) }); emit('truck', {}); }
+    // cooking
+    for (const f of S.fixtures) for (const sl of f.slots) if (sl.cooking && S.minute >= sl.cookDone) { for (let i = 0; i < sl.cooking; i++) sl.items.push(S.day); sl.cooking = 0; emit('toast', { text: CM.t('cooked', CM.pname(sl.pid)) }); }
+    // arrivals
+    if (S.minute < close - 20) {
+      const b = CM.band(S.minute / 60), ev = S.event && CM.EVENTS.find(e => e.id === S.event), w = CM.WEATHER[S.weather];
+      const variety = 0.55 + 0.45 * Math.min(1, carried().size / 16), atm = S.fixtures.some(f => f.type === 'atm') ? 1.1 : 1;
+      const rate = CM.TRAFFIC[b] / 60 * (0.45 + S.rep / 100) * w.traffic * (ev && !ev.who ? ev.mul : 1) * (1 - rivalShare()) * variety * atm;
+      R.spawnAcc += rate * dtMin; while (R.spawnAcc >= 1) { R.spawnAcc -= 1; spawn(); }
+    } else if (!R.closing) { R.closing = true; emit('toast', { text: CM.t('closing') }); }
+    syncStaff();
+    // customers
+    for (const c of R.cust) {
+      c.t += dtMin; if (c.bubble && (c.bubble.t -= dtMin / 6) <= 0) c.bubble = null;
+      if (c.state === 'browse') { c.wait -= dtMin; if (c.wait <= 0) { c.state = 'shop'; nextWant(c); } continue; }
+      if (c.state === 'queue') {
+        step(c, dtMin); if (!c.path.length) c.wait += dtMin; // patience only runs while standing in line
+        const qi = R.queues.indexOf(c.q);
+        if (c.q && c.q.line[0] === c && !c.path.length && staffAtCounter(qi)) {
+          const a = qi > 0 ? R.staffA.find(x => x.till === qi) : null, helper = qi === 0 && R.staffA.some(x => x.till < 0), per = a ? [0.6, 0.45, 0.32][a.s.skill] : helper ? 0.5 : 0.7; // a clerk on the floor bags for the owner
+          c.payT += dtMin; if (c.payT >= 0.6 + per * c.basket.length) pay(c);
+        } else if (c.wait > c.patience * (c.q && c.q.line[0] === c ? 2 : 1)) { dbg('patience'); c.sat -= 25; say(c, CM.t('c_wait'), 'angry'); leave(c, true); }
+        continue;
+      }
+      step(c, dtMin);
+    }
+    for (const c of R.cust) if (c.state === 'queue' && c.wait > 0) c.sat -= 0; // (queue time is judged at the end)
+    R.cust = R.cust.filter(c => !c.gone);
+    for (const a of R.staffA) { a.t += dtMin; step(a, dtMin); staffTick(a, dtMin); }
+    if (R.closing && !R.cust.length && S.minute >= close) endDay();
+  }
+  function rivalShare() { if (!S.rival.open) return 0; const pi = priceIndex(); return clamp(0.2 + (pi - 1) * 0.9 - (S.rep - 50) / 150 + (S.rival.promo ? 0.15 : 0), 0.04, 0.5); }
+  function priceIndex() { const c = [...carried()]; if (!c.length) return 1; let s = 0; for (const p of c) s += S.prices[p] / P[p].price; return s / c.length; }
+
+  // ---------------- end of day ----------------
+  function endDay() {
+    R.ended = true;
+    const d = S.today, waste = { n: 0, cost: 0 };
+    const exp = e => e <= S.day;
+    for (const f of S.fixtures) for (const sl of f.slots) { const keep = []; for (const e of sl.items) { if (exp(e)) { waste.n++; waste.cost += P[sl.pid].cost; } else keep.push(e); } sl.items = keep; }
+    for (const pid in S.back) { const keep = []; for (const e of S.back[pid]) { if (exp(e)) { waste.n++; waste.cost += P[pid].cost; } else keep.push(e); } S.back[pid] = keep; }
+    const wages = S.staff.reduce((a, s) => a + s.wage, 0), power = S.fixtures.reduce((a, f) => a + FX[f.type].power, 0) + (S.open24 ? 600 : 0), rent = CM.START.rent;
+    S.cash -= wages + power + rent;
+    const gross = d.rev - d.cogs, net = gross - wages - power - rent - waste.cost + d.fees;
+    const rep = {
+      day: S.day, rev: d.rev, cogs: d.cogs, gross, wages, power, rent, waste: waste.cost, wasteN: waste.n, fees: d.fees, net, cust: d.cust, sat: d.cust ? d.satSum / d.cust : 0,
+      missed: Object.entries(d.missed).sort((a, b) => b[1] - a[1]).slice(0, 4), best: Object.entries(d.sold).sort((a, b) => b[1] - a[1]).slice(0, 5),
+      complaints: Object.entries(d.complaints).sort((a, b) => b[1] - a[1]).slice(0, 3), cash: S.cash, repV: S.rep, goals: [] };
+    for (const g of CM.GOALS) if (g.day === S.day) { const ok = g.test(S); S.goals[g.day] = ok; rep.goals.push({ text: CM.nm(g), ok }); }
+    S.history.push({ day: S.day, rev: d.rev, net, cust: d.cust }); if (S.history.length > 30) S.history.shift();
+    S.lastSold = d.sold;
+    // tomorrow
+    S.eventLeft = Math.max(0, S.eventLeft - 1); if (!S.eventLeft) S.event = null;
+    if (!S.event && S.day >= 2 && rnd() < 0.3) { const e = pick(CM.EVENTS); S.eventTmr = e.id; } else S.eventTmr = S.event;
+    rep.tmrWeather = S.weatherTmr; rep.tmrEvent = S.eventTmr && S.eventTmr !== S.event ? S.eventTmr : null;
+    rep.final = S.day >= CM.START.days;
+    rep.rivalSoon = S.day + 1 === CM.RIVAL.day;
+    R.report = rep; S.report = rep; emit('report', { rep });  // kept in the save so a reload shows the same report instead of closing twice
+  }
+  function nextDay() {
+    S.day++; S.minute = OPEN; S.today = blankDay(); S.weather = S.weatherTmr; S.weatherTmr = rollWeather();
+    if (S.eventTmr && S.eventTmr !== S.event) { const e = CM.EVENTS.find(x => x.id === S.eventTmr); S.event = e.id; S.eventLeft = e.days; if (e.weather) S.weather = e.weather; }
+    S.eventTmr = null;
+    if (S.day >= CM.RIVAL.day && !S.rival.open) { S.rival.open = true; emit('toast', { text: CM.t('rival_open', CM.nm(CM.RIVAL)), long: true }); }
+    S.rival.promo = S.rival.open && rnd() < 0.15; if (S.rival.promo) emit('toast', { text: CM.t('rival_promo', CM.nm(CM.RIVAL)) });
+    S.candidates = rollCandidates(); S.litter = S.litter.slice(0, 3);
+    // the morning truck (orders placed yesterday) arrives at 6:00 via tick()
+    R.report = null; S.report = null; resetRuntime(); emit('toast', { text: CM.t('opened') });
+  }
+  CM.assets = s => { let v = s.cash; for (const f of s.fixtures) { v += FX[f.type].price * 0.5; for (const sl of f.slots) if (sl.pid && sl.pid !== 'coffee') v += sl.items.length * P[sl.pid].cost; } for (const pid in s.back) v += s.back[pid].length * P[pid].cost; return Math.round(v); };
+
+  // ---------------- save ----------------
+  function save() { try { localStorage.setItem('cm_save', JSON.stringify(S)); return true; } catch (e) { return false; } }
+  function load() { try { const s = JSON.parse(localStorage.getItem('cm_save')); if (!s || s.v !== 1) return null; S = s; resetRuntime(); return S; } catch (e) { return null; } }
+  const hasSave = () => !!localStorage.getItem('cm_save');
+
+  CM.sim = { newGame, load, save, hasSave, tick, nextDay, get S() { return S; }, R, cellsOf, frontOf, behindOf, door, outside, canPlace, addFixture, sellFixture, moveFixture,
+    restockSlot, setSlot, cook, order, backCount, onShelf, inTransit, carried, rivalShare, priceIndex, OPEN, NEVER, free, inside,
+    hire(c) { if (S.staff.length >= 4) return; S.staff.push(Object.assign({ shift: S.staff.filter(s => s.shift === 'day').length <= S.staff.filter(s => s.shift === 'eve').length ? 'day' : 'eve' }, c)); S.candidates = S.candidates.filter(x => x !== c); },
+    fire(s) { S.staff = S.staff.filter(x => x !== s); R.staffA = R.staffA.filter(a => a.s !== s); },
+    clean(l) { S.litter = S.litter.filter(x => x !== l); S.rep = clamp(S.rep + 0.6, 0, 100); },
+    closeTime: () => S.open24 ? CLOSE24 : CLOSE };
+})();
