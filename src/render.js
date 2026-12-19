@@ -16,7 +16,10 @@
     hot:     { flip: true, disp: [[0.26, 0.31], [0.70, 0.39], 2, 0.21], icon: 20 },
     coffee:  { flip: true, disp: null },
     rack:    { disp: [[0.36, 0.33], [0.80, 0.20], 2, 0.26] },
-    counter: { disp: null }, plant: { disp: null }, trash: { disp: null }, atm: { flip: true, disp: null } };
+    counter: { disp: null }, plant: { disp: null }, trash: { disp: null }, atm: { flip: true, disp: null },
+    shelf_s: { disp: [[0.30, 0.40], [0.70, 0.24], 3, 0.205], icon: 22 },
+    shelf_l: { disp: [[0.22, 0.40], [0.86, 0.13], 3, 0.17] },
+    cat: { disp: null }, sample: { disp: null } };
   R.SPR = SPR;
 
   R.init = function (canvas) {
@@ -163,7 +166,7 @@
     const flip = back ? (a.dir || 0) < 0 : (a.dir || 0) > 0; if (flip) g.scale(-1, 1);
     g.drawImage(i, -w / 2, -H, w, H); g.restore();
   }
-  const TH_ICON = { pricey: '💸', grumble: '💬', missing: '❓', wait: '⏳', dirty: '🧹', new: '✨', happy: '😊' };
+  const TH_ICON = { pricey: '💸', grumble: '💬', missing: '❓', wait: '⏳', dirty: '🧹', new: '✨', happy: '😊', maze: '🌀' };
   const thoughtText = th => TH_ICON[th.kind] + ' ' + CM.t('th_' + th.kind, th.pid ? CM.pname(th.pid) : '') + (th.n > 1 ? ' ×' + th.n : '');
   function bubble(th, x, y, by, txt) {
     const good = th.kind === 'happy' || th.kind === 'new', bad = th.kind === 'pricey' || th.kind === 'wait' || th.kind === 'grumble';

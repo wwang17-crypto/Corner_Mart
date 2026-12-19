@@ -45,7 +45,9 @@
     for (const e of ev) {
       if (e.type === 'toast') UI.toast(e.text, e.long);
       else if (e.type === 'sale') { CM.sfx.sale(); saleFloat(e.x, e.y, e.sum, e.q); UI.fxDirty = true; }
-      else if (e.type === 'lvl') { const a = sim.R.staffA.find(x => x.s === e.s); if (a) floatAt(a.x, a.y, '⬆ Lv' + e.s.lvl, '#9be37a'); CM.sfx.sale(); }
+      else if (e.type === 'lvl') { const a = sim.R.staffA.find(x => x.s === e.s); if (a) floatAt(a.x, a.y, '⬆ Lv' + e.s.lvl, '#9be37a'); CM.sfx.level(); }
+      else if (e.type === 'filled') { const f = e.f, n = performance.now(); if (n - (f._fx || 0) > 1500) { f._fx = n; const c = sim.cellsOf(f), m = c[(c.length / 2) | 0]; floatAt(m[0] + 0.5, m[1] + 0.5, '✨ ' + t('filled'), '#bff3ff'); CM.sfx.pop(); } UI.fxDirty = true; }
+      else if (e.type === 'task') { UI.toast('🎉 ' + e.text, true); CM.sfx.level(); }
       else if (e.type === 'door') CM.sfx.door();
       else if (e.type === 'truck') { CM.sfx.truck(); UI.fxDirty = true; }
       else if (e.type === 'hour') sim.save(); // autosave every game hour

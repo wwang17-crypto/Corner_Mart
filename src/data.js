@@ -62,7 +62,7 @@ window.CM = window.CM || {};
   CM.TRAIT_ORDER = ['none', 'none', 'quick', 'kind', 'nightp', 'student', 'vet'];
   CM.SKILLS = {
     fastpay:   { zh: '快手結帳', en: 'Fast checkout', icon: '⚡', dz: '結帳速度 +20%（在旁幫忙裝袋也快 30%）；排隊滿了客人會再等一下，在班時客人多等 30% 才走', de: 'Checkout +20% faster (bagging for the owner 30% faster); when the line is full people wait a moment instead of leaving; customers wait 30% longer' },
-    autostock: { zh: '自動補架', en: 'Auto restock', icon: '🧺', dz: '一般店員等貨架快空了才補；有這個技能的低於 30% 就補、快一倍，顧收銀台沒客人時也會去補', de: 'Clerks normally refill a shelf once it is nearly empty; with this skill from 30% down, twice as fast, even slipping away from an empty till' },
+    autostock: { zh: '自動補架', en: 'Auto restock', icon: '🧺', dz: '所有店員都會補低於 30% 的貨架；有這個技能的低於一半就補、快一倍，顧收銀台沒客人時也會去補', de: 'Every clerk refills shelves below 30%; with this skill from half down, twice as fast, even slipping away from an empty till' },
     barista:   { zh: '咖啡師', en: 'Barista', icon: '☕', dz: '在班時每杯咖啡省 20% 豆子；咖啡漲價 5 元內客人不會嫌貴', de: 'Coffee uses 20% fewer beans; up to +NT$5 on coffee without losing customers' },
     fresh:     { zh: '鮮食管家', en: 'Fresh-food keeper', icon: '🍙', dz: '17 點後當天到期的鮮食自動打 7 折；打烊時 4 成到期鮮食以進價出清（不算報廢）', de: 'After 17:00 fresh food expiring today is 30% off; at closing 40% of expiring fresh food is sold off at cost instead of wasted' },
     greeter:   { zh: '親切招呼', en: 'Warm welcome', icon: '😊', dz: '在班時客人滿意度 +10%；有上班的日子口碑額外 +2', de: 'Customers +10% satisfaction on their shift; +2 reputation each day they work' },
@@ -83,8 +83,20 @@ window.CM = window.CM || {};
     counter: { zh: '收銀台',   en: 'Checkout',      size: 2, kind: 'counter', slots: 0, cap: 0, price: 10000, power: 30,  day: 1 },
     plant:   { zh: '盆栽',     en: 'Potted plant',  size: 1, kind: 'decor',  slots: 0, cap: 0, price: 800,   power: 0,   day: 1, rep: 1 },
     trash:   { zh: '回收站',   en: 'Recycling bins', size: 1, kind: 'decor', slots: 0, cap: 0, price: 1500,  power: 0,   day: 1, litter: 0.5 },
-    atm:     { zh: '提款機',   en: 'ATM',           size: 1, kind: 'atm',    slots: 0, cap: 0, price: 20000, power: 60,  day: 8 }};
-  CM.FIX_ORDER = ['shelf', 'fridge', 'chiller', 'freezer', 'hot', 'coffee', 'rack', 'counter', 'plant', 'trash', 'atm'];
+    atm:     { zh: '提款機',   en: 'ATM',           size: 1, kind: 'atm',    slots: 0, cap: 0, price: 20000, power: 60,  day: 8 },
+    // sizes: a small one-cell shelf and a long three-cell one (same goods as the shelf)
+    shelf_s: { zh: '小貨架',   en: 'Small shelf',   size: 1, kind: 'shelf',  slots: 2, cap: 8,  price: 1800,  power: 0,   day: 1 },
+    shelf_l: { zh: '長貨架',   en: 'Long shelf',    size: 3, kind: 'shelf',  slots: 4, cap: 12, price: 4200,  power: 0,   day: 1 },
+    // little helpers: what they do is written on the button
+    cat:     { zh: '招財貓',   en: 'Lucky cat',     size: 1, kind: 'decor', slots: 0, cap: 0, price: 2800,  power: 0,   day: 1, limit: 1, traffic: 0.04 },
+    sample:  { zh: '試吃台',   en: 'Tasting table', size: 1, kind: 'decor', slots: 0, cap: 0, price: 2500,  power: 0,   day: 1, limit: 1 }};
+  // what each decor piece does, shown in the layout palette and the fixture panel
+  CM.FX_NOTE = {
+    plant:  { zh: '每盆：滿意度 +2、垃圾少 15%（最多 3 盆）', en: 'Each: +2 satisfaction, 15% less litter (up to 3)' },
+    trash:  { zh: '垃圾少一半（可疊加）', en: 'Halves litter (stacks)' },
+    cat:    { zh: '來客 +4%（限 1 隻）', en: '+4% customers (one only)' },
+    sample: { zh: '新品（上架 3 天內）多賣 4 成（限 1 台）', en: 'New items (first 3 days) sell 40% more (one only)' } };
+  CM.FIX_ORDER = ['shelf', 'shelf_s', 'shelf_l', 'fridge', 'chiller', 'freezer', 'hot', 'coffee', 'rack', 'counter', 'plant', 'trash', 'cat', 'sample', 'atm'];
 
   // ---- customers. hours = arrival weight per time band [6-9, 9-12, 12-14, 14-17, 17-20, 20-24, 0-6];
   // tol = how far over the usual price they still buy; patience = game minutes they wait in the queue; likes = product weights
@@ -144,6 +156,24 @@ window.CM = window.CM || {};
       promo: '特價', promo_tag: '今日特價', promo_hint: '一天一項：打 8 折、印傳單 NT$500。這項會多賣約 3 成，來客也多一點，還能抵掉對手一些客人；明天自動恢復原價。', promo_used: '今天的特價已經用掉了', promo_busy: '今天已經有特價了（一天一項）', promo_on: '📣 今日特價：{0} NT${1}，傳單已發', f_promo: '特價傳單', f_scout: '偵查對手', f_mkt: '傳單／偵查',
       theme: '配色', theme_ok: '店面換成「{0}」配色', cal_title: '30 天行事曆', cal_legend: '💝🐉🥮 節慶（前 3 天起可訂節慶商品，黃底）· 🏆 目標檢查日 · 🏪 對手開幕', cal_window: '{0}備貨期', cal_from: '第 {0} 天起可訂',
       scout: '偵查對手', scout_btn: '派人去看 {0}', scout_what: '看對手今天搶走多少客人、價格比較，以及明天會不會特價', scout_closed: '對手還沒開幕（第 8 天）', scout_share: '今天被搶走的客人：{0}', scout_idx: '價格指數：你 {0}／對手 {1}（100 = 建議價）', scout_promo_yes: '⚠️ 對手明天要特價：可以在「價格」排一天特價抵銷', scout_promo_no: '對手明天沒有特價', scout_dear: '你比建議價貴 1 成以上', scout_ok: '你的價格不比對手貴，主要差在口碑和缺貨',
+      filled: '補滿', loss_goal_ok: '流失率 {0}%，{1}目標 ≤{2}% ✓ 做得好！', loss_goal_no: '流失率 {0}%，{1}目標 ≤{2}%（看看上面的抱怨和缺貨）', lvl_easy: '新手', lvl_std: '標準', not_carried: '另有 {0} 件是店裡沒賣的商品（不算流失；常被問的可以考慮上架）',
+      th_maze: '結帳要繞好遠', r_maze: '要繞一大圈才能結帳', fix_maze: '→ 把擋在門口和收銀台之間的家具移開',
+      cost_week: '新的一週：{0} 類進貨變貴、{1} 類變便宜（看「訂貨」上方）', cost_now: '本週進價', cost_next: '下週進價', cost_flat: '持平', cost_tmr: '明天起生效',
+      joke_valentine: '💝 單身的店員默默把巧克力禮盒擺得更整齊了。', joke_dragon: '🐉 今天的粽子比客人還早到。', joke_moon: '🥮 有人問烤肉醬……我們只有月餅和可樂。',
+      hidden_name: '傳說店員 阿神', task_done: '任務完成：{0}，獎金 +{1}', tasks: '今日任務',
+      task_pay: '今天結帳 {0} 位客人', task_stock: '補貨上架 {0} 件（你或店員）', task_lunch: '午餐 11–14 點架上不斷貨', task_item: '賣出{1} {0} 件', task_rep: '打烊時口碑 ≥ {0}', task_clean: '整天地上垃圾不超過 3 處',
+      auto_ordered: '🤖 自動進貨：明早到 {0} 件，NT${1}', auto_order: '每晚 21 點自動補到目標量', auto_order_on: '開啟自動進貨：每晚 21 點依目標量和預算下單', auto_order_off: '已關閉自動進貨',
+      auto_clear: '17 點後，當天到期的鮮食自動打 7 折（減少報廢）',
+      lay_empty: '這個範本還是空的', lay_bad: '這個範本現在擺不下（家具不同或會擋路），已保持原樣', layouts: '範本', lay_save: '存成範本', lay_load: '套用範本', lay_saved: '已存成範本 {0}', lay_loaded: '已套用範本 {0}', lay_missing: '（範本裡的 {0} 你現在沒有）',
+      cheat_no: '沒有這個密技', cheat_used: '這個密技已經用過了', cheat_cash: '💰 十萬元從天而降……街坊議論紛紛（口碑 −20）', cheat_cat: '🐱 一隻招財貓出現在店裡（口碑 −5）', cheat_cat_has: '店裡已經有招財貓了', cheat_ding: '🔔 叮咚～歡迎光臨！', code_ph: '輸入密技…', code_go: '輸入', cheated: '（用了密技）',
+      fx_limit: '這個只能擺一個', fx_size: '{0} 格 · {1} 層 · 每層 {2}',
+      match_ok: '{0}很適合：{1}高 +10%', match_no: '{0}看{1}（目前 {2}，4 以上 +10%）', match_alt: '比較適合{0}',
+      buy_diff: '進價差（週波動／急件）', f_task: '任務獎金', f_cheat: '密技',
+      eff_title: '小道具與店面', eff_cat: '招財貓：多來約 {0} 位客人', eff_sample: '試吃台：新品多賣約 {0} 件', eff_plant: '盆栽：少掉約 {0} 處垃圾', eff_range_ok: '品項多樣（{0} 類）：來客 +5%、滿意度 +3', eff_range_no: '上架 {0} 類（6 類以上有來客加成）', eff_maze: '動線繞路 ×{0}：客人不太高興', eff_markdown: '即期鮮食打折賣出 {0} 件', eff_impulse: '收銀台旁的商品被順手多買 {0} 件',
+      rival_line: '{0} 今天搶走 {1} 的客人', scout_hot: '對手今天主打', scout_band: '（比建議價便宜約 1 成，你這幾項會少賣一點）',
+      you: '你的店', grocer: '老街雜貨', standing: '街區排名（總資產）', rival_end_win: '{0} 縮短了營業時間，店長說要「重新思考經營方向」。', rival_end_lose: '{0} 宣布在街尾再開一家分店……下個月見真章！',
+      title_S: '🌟 巷口傳奇', title_A: '🏅 人氣店長', title_B: '👍 稱職店長', title_C: '📘 見習店長', title_D: '🧹 還在打工',
+      flow_ok: '動線順暢', flow_bad: '動線繞路 ×{0}', flow_tip: '從門口走到收銀台要繞多遠；超過 1.6 倍客人會不高興。門口和收銀台旁的商品賣得比較好（+20%）。', near_tag: '黃金位置', near_tip: '靠近門口或收銀台：這裡的商品銷量 +20%，收銀台旁的還會被排隊的客人順手買',
       title: '巷口小舖', subtitle: 'Corner Mart · 懷舊便利商店經營', new_game: '開新店', cont: '繼續經營', lang: 'English',
       day: '第 {0} 天', cash: '現金', rep: '口碑', order: '訂貨', prices: '價格', build: '擺設', staff: '員工', report: '報表', menu: '選單',
       close: '關閉', ok: '確定', cancel: '取消', save: '存檔', saved: '已存檔', quit_title: '回標題畫面',
@@ -215,6 +245,24 @@ window.CM = window.CM || {};
       promo: 'Sale', promo_tag: 'On sale today', promo_hint: 'One item a day: 20% off plus NT$500 of flyers. It sells about 30% more, a few more people come in, and it wins back some customers from the rival; the price goes back tomorrow.', promo_used: "Today's sale is used", promo_busy: 'There is already a sale today (one a day)', promo_on: '📣 On sale today: {0} NT${1}; flyers are out', f_promo: 'Sale flyers', f_scout: 'Scouting', f_mkt: 'Flyers / scouting',
       theme: 'Colours', theme_ok: 'The shop is now "{0}"', cal_title: '30-day calendar', cal_legend: '💝🐉🥮 festivals (their goods can be ordered from 3 days before, yellow) · 🏆 goal check · 🏪 rival opens', cal_window: '{0} stock-up', cal_from: 'order from day {0}',
       scout: 'Scout the rival', scout_btn: 'Send someone {0}', scout_what: "See how many customers they take today, prices compared, and whether they run a sale tomorrow", scout_closed: 'The rival is not open yet (day 8)', scout_share: 'Customers lost to them today: {0}', scout_idx: 'Price index: you {0} / them {1} (100 = list price)', scout_promo_yes: '⚠️ They run a sale tomorrow: plan a one-day sale in Prices to answer it', scout_promo_no: 'No sale from them tomorrow', scout_dear: 'More than 10% over list', scout_ok: 'You are not dearer than them; the gap is reputation and empty shelves',
+      filled: 'Full', loss_goal_ok: '{0}% lost; {1} goal ≤{2}% ✓ Well done!', loss_goal_no: '{0}% lost; {1} goal ≤{2}% (see the complaints and sold-out items above)', lvl_easy: 'beginner', lvl_std: 'standard', not_carried: '{0} more were things the shop doesn\'t sell (not counted; carry what people keep asking for)',
+      th_maze: 'Long way to the till', r_maze: 'A long way round to pay', fix_maze: '→ move what stands between the door and the till',
+      cost_week: 'A new week: {0} kinds of goods cost more, {1} cost less (see the top of Order)', cost_now: 'This week\'s cost', cost_next: 'Next week', cost_flat: 'flat', cost_tmr: 'from tomorrow',
+      joke_valentine: '💝 The single clerk quietly straightens the chocolate boxes again.', joke_dragon: '🐉 The rice dumplings arrived before the customers did.', joke_moon: '🥮 Someone asked for barbecue sauce... we have mooncakes and cola.',
+      hidden_name: 'Legendary clerk Ace', task_done: 'Task done: {0}, bonus +{1}', tasks: 'Today\'s tasks',
+      task_pay: 'Check out {0} customers today', task_stock: 'Put {0} items out (you or staff)', task_lunch: 'No empty shelf over lunch (11–14)', task_item: 'Sell {0} {1}', task_rep: 'Reputation ≥ {0} at closing', task_clean: 'Never more than 3 litter all day',
+      auto_ordered: '🤖 Auto order: {0} items arrive tomorrow, NT${1}', auto_order: 'Fill to target every night at 21:00', auto_order_on: 'Auto order on: every night at 21:00, within the budget', auto_order_off: 'Auto order off',
+      auto_clear: 'After 17:00, fresh food expiring today is 30% off (less waste)',
+      lay_empty: 'That slot is empty', lay_bad: 'That layout does not fit now (different furniture, or it would block the way); nothing moved', layouts: 'Layouts', lay_save: 'Save layout', lay_load: 'Use layout', lay_saved: 'Saved layout {0}', lay_loaded: 'Layout {0} in place', lay_missing: '(you no longer have: {0})',
+      cheat_no: 'No such code', cheat_used: 'That code was used already', cheat_cash: '💰 NT$100,000 falls from the sky... the neighbours talk (reputation −20)', cheat_cat: '🐱 A lucky cat appears in the shop (reputation −5)', cheat_cat_has: 'There is already a lucky cat', cheat_ding: '🔔 Ding-dong, welcome!', code_ph: 'Enter a code…', code_go: 'Enter', cheated: '(codes used)',
+      fx_limit: 'Only one of these', fx_size: '{0} cells · {1} tiers · {2} each',
+      match_ok: 'Good fit for {0}: high {1}, +10%', match_no: '{0} wants {1} (now {2}; 4+ gives +10%)', match_alt: 'better on {0}',
+      buy_diff: 'Cost difference (weekly swing / express)', f_task: 'Task bonuses', f_cheat: 'Codes',
+      eff_title: 'Helpers and the shop', eff_cat: 'Lucky cat: about {0} more customers', eff_sample: 'Tasting table: about {0} more new items sold', eff_plant: 'Plants: about {0} less litter', eff_range_ok: 'Varied range ({0} kinds): +5% customers, +3 satisfaction', eff_range_no: '{0} kinds on sale (6+ brings more customers)', eff_maze: 'Long way round ×{0}: customers grumble', eff_markdown: '{0} expiring fresh items sold at a markdown', eff_impulse: '{0} impulse buys from displays by the till',
+      rival_line: '{0} took {1} of the customers today', scout_hot: 'Their specials today', scout_band: '(about 10% under list; you sell a bit less of these)',
+      you: 'Your shop', grocer: 'Old Lane Grocer', standing: 'The block\'s standings (total assets)', rival_end_win: '{0} cuts its opening hours; its manager speaks of "rethinking the business".', rival_end_lose: '{0} announces a second branch at the end of the street... see you next month!',
+      title_S: '🌟 Corner legend', title_A: '🏅 Neighbourhood favourite', title_B: '👍 Solid manager', title_C: '📘 Manager in training', title_D: '🧹 Still a part-timer',
+      flow_ok: 'Easy to walk', flow_bad: 'Long way round ×{0}', flow_tip: 'How far round the door-to-till walk is; over 1.6× annoys customers. Goods by the door and the till sell 20% more.', near_tag: 'Prime spot', near_tip: 'By the door or the till: goods here sell 20% more, and people in line grab things by the till',
       title: 'Corner Mart', subtitle: '巷口小舖 · a nostalgic convenience-store sim', new_game: 'New store', cont: 'Continue', lang: '中文',
       day: 'Day {0}', cash: 'Cash', rep: 'Reputation', order: 'Order', prices: 'Prices', build: 'Layout', staff: 'Staff', report: 'Reports', menu: 'Menu',
       close: 'Close', ok: 'OK', cancel: 'Cancel', save: 'Save', saved: 'Saved', quit_title: 'Title screen',

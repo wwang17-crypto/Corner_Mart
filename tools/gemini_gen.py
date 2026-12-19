@@ -42,6 +42,10 @@ add('fixtures', 'fx_counter', 'A checkout counter with a cash register, a small 
 add('fixtures', 'fx_plant', 'A potted leafy indoor plant in a round ceramic pot.' + FX1, '3:4')
 add('fixtures', 'fx_trash', 'A tidy recycling station: three small bins side by side with coloured lids.' + FX1, '4:3')
 add('fixtures', 'fx_atm', 'A compact automated teller machine kiosk with a small screen and keypad, plain colours.' + FX1, '3:4')
+add('fixtures2', 'fx_shelf_s', 'A small single-sided grocery shelf unit, light wood and white metal, three EMPTY shelves, about as wide as it is tall, compact.' + FX1, '3:4')
+add('fixtures2', 'fx_shelf_l', 'A LONG double-sided grocery gondola shelf unit (half again as long as a normal one), light wood and white metal, three EMPTY shelves, much wider than tall.' + FX, '16:9')
+add('fixtures2', 'fx_cat', 'A small wooden stand with a white Japanese beckoning lucky cat figurine (maneki-neko) raising one paw, red collar with a gold bell, a few gold coins at its feet.' + FX1, '3:4')
+add('fixtures2', 'fx_sample', 'A small free-sample tasting table with a checked tablecloth, a tray of tiny snack cups with toothpicks and a little blank sign stand.' + FX1, '4:3')
 
 # ---- floor and wall
 add('tiles', 'floor_shop', 'Shop floor seen straight down: large square cream and pale beige vinyl tiles in a gentle checker pattern, subtle shine and scuffs.' + TILE)

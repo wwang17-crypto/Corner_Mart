@@ -28,6 +28,8 @@
     $('dock').querySelectorAll('button').forEach(b => b.onclick = () => { CM.sfx.click(); UI.open(b.dataset.k); });
     const sp = t('speed_lbl'); $('speed').innerHTML = ['⏸', '▶', '⏩', '⏭', '🚀'].map((e, i) => `<button data-s="${i}" title="${sp[i]}">${e}</button>`).join('');
     $('speed').querySelectorAll('button').forEach(b => b.onclick = () => { CM.main.setSpeed(+b.dataset.s); if (+b.dataset.s) check('open'); });
+    const snd = document.createElement('button'); snd.id = 'h-snd'; snd.title = t('sound_on'); snd.textContent = CM.sfx.on ? '🔊' : '🔇'; $('speed').appendChild(snd); // sound on / off, always in reach
+    snd.onclick = () => { const on = CM.sfx.toggle(); snd.textContent = on ? '🔊' : '🔇'; if (on) CM.sfx.click(); };
     UI.applyDock(); UI._info = null;
     if (UI.modal && !UI.modalFixed()) UI.open(UI.modal, true); if (UI.fx) UI.showFx(UI.fx);
     if (UI.mode === 'build') palette();
@@ -55,7 +57,7 @@
     const fest = fz ? `<br><span class="tag fest">${fz.f.icon} ${esc(fz.dd ? t('fest_soon', '', CM.nm(fz.f), -fz.dd, fz.f.pids.map(CM.pname).join('、'), sim().festSuggest(fz.f, s.day + (CM.sim.R.ended ? 1 : 0))) : t('fest_today', '', CM.nm(fz.f), fz.f.pids.map(CM.pname).join('、')))}</span>` : '';
     const it = `<b>${zh() ? '今日' : 'Today'}</b><br>${t('revenue')}: ${money(d.rev)}<br>${t('customers')}: ${d.cust} · ${zh() ? '排隊' : 'Queue'} ${q}` +
       qtip + fest + (ev ? `<br><span class="tag">🎪 ${esc(CM.nm(ev))}</span>` : '') + (s.rival.promo ? `<br><span class="tag">🔥 ${esc(t('rival_promo', CM.nm(CM.RIVAL)))}</span>` : '') +
-      (s.cash < 0 ? `<br><span style="color:#b8402a;font-weight:700">${esc(t('debt_warn'))}</span>` : '') + (s.litter.length >= 3 ? `<br><button class="sm" id="clean-all">${t('clean_all', s.litter.length)}</button>` : '') + checklist() + `<br class="hb"><span class="hrs" style="opacity:.7">${t('h_open')}${s.open24 ? ' · 24h' : ''}</span>`;
+      (s.cash < 0 ? `<br><span style="color:#b8402a;font-weight:700">${esc(t('debt_warn'))}</span>` : '') + tasksHtml(s) + (s.litter.length >= 3 ? `<br><button class="sm" id="clean-all">${t('clean_all', s.litter.length)}</button>` : '') + checklist() + `<br class="hb"><span class="hrs" style="opacity:.7">${t('h_open')}${s.open24 ? ' · 24h' : ''}</span>`;
     if (it !== UI._info) { $('info-t').innerHTML = it; UI._info = it; $('info-t').querySelectorAll('[data-ck]').forEach(b => b.onclick = () => ckGo(b.dataset.ck)); const hb = $('ck-hide'); if (hb) hb.onclick = () => { s.check.hide = 1; UI._info = null; }; const ca = $('clean-all'); if (ca) ca.onclick = () => { const n = sim().cleanAll(); CM.sfx.click(); UI.toast(t('cleaned', n)); UI._info = null; }; if (document.body.classList.contains('portrait')) CM.main.fit(); }
     // Restock all: disabled when shelves are full; a shortcut to ordering when what's sold out has nothing in the stock room
     const ra = sim().restockable(), rb = $('restock-all'), mode = ra.n ? 'fill' : ra.empty ? 'order' : 'full', lbl = mode === 'fill' ? '🧺 ' + t('restock_all_btn') : mode === 'order' ? (sim().backTotal() ? t('out_order', ra.empty) : t('go_order_all')) : '✓ ' + t('all_full');
@@ -66,6 +68,9 @@
     if (UI.fx && UI.fxDirty) UI.showFx(UI.fx);
     UI.fxDirty = false;
   };
+  // today's three little tasks with progress
+  function tasksHtml(s) { if (!s.tasks || !s.tasks.length) return ''; if (document.body.classList.contains('portrait')) { const d = s.tasks.filter(x => x.done).length; return `<br><span class="tag">🎯 ${t('tasks')} ${d}/${s.tasks.length}</span>`; }
+    return `<div class="tasks"><b>🎯 ${t('tasks')}</b>` + s.tasks.map(x => { const pr = sim().taskProg(x); return `<div class="${x.done ? 'done' : x.failed ? 'fail' : ''}">${x.done ? '✅' : x.failed ? '✖' : '◻'} ${esc(sim().taskText(x))}${pr != null && !x.done && x.n ? ` <span class="mut">${Math.min(pr, x.n)}/${x.n}</span>` : ''} <span class="mut">+${x.bonus}</span></div>`; }).join('') + '</div>'; }
   // opening checklist: layout -> stock -> prices -> shifts -> open (ticks itself off as you go; saved with the game)
   const CK = [['fx', 'ck_fx'], ['order', 'ck_order'], ['price', 'ck_price'], ['staff', 'ck_staff'], ['open', 'ck_open']];
   function checklist() {
@@ -80,8 +85,9 @@
   UI.showFx = function (f) {
     if (UI.modal && !UI.modalFixed()) UI.close(); // one panel at a time
     UI.fx = f; check('fx'); const d = FX[f.type], el = $('fxp'); el.classList.remove('hidden');
-    let h = `<h2><span>${esc(CM.nm(d))}</span><button class="sm" id="fx-x">✕</button></h2>`;
+    let h = `<h2><span>${esc(CM.nm(d))}${sim().R.near && sim().R.near.has(f.id) ? ` <span class="tag fest" title="${esc(t('near_tip'))}">📍 ${t('near_tag')}</span>` : ''}</span><button class="sm" id="fx-x">✕</button></h2>`;
     if (f.type === 'counter') { const qi = sim().R.queues.findIndex(q => q.f === f), q = sim().R.queues[qi]; h += `<div>${zh() ? '排隊人數' : 'In line'}: <b>${q ? q.line.length : 0}</b></div><div style="opacity:.75;font-size:13px;margin-top:6px">${t('staff_hint')}</div>`; }
+    else if (!f.slots.length && CM.FX_NOTE[f.type]) h += `<div style="opacity:.8">${esc(CM.nm(CM.FX_NOTE[f.type]))}</div>`;
     else if (!f.slots.length) h += `<div style="opacity:.75">${f.type === 'atm' ? (zh() ? '吸引更多客人，每次提款收手續費。' : 'Draws more customers; earns a fee per withdrawal.') : (zh() ? '讓店裡更舒服：提升客人滿意度。' : 'Makes the shop nicer: customers are happier.')}</div>`;
     else {
       f.slots.forEach((sl, i) => {
@@ -130,6 +136,7 @@
   const MAXQ = 999;
   function orderSheet(el) {
     const s = S(), car = sim().carried();
+    if (UI.cartDay !== s.day + (sim().R.ended ? 0.5 : 0)) { for (const k in cart) delete cart[k]; for (const k in adj) delete adj[k]; UI.cartDay = s.day + (sim().R.ended ? 0.5 : 0); } // an unsent draft doesn't carry over to another day
     const ids = CM.PORDER.filter(id => CM.avail(id, s.day) || sim().backCount(id) + sim().onShelf(id) > 0);
     const have = id => sim().backCount(id) + (id === 'coffee' ? 0 : sim().onShelf(id)) + sim().inTransit(id);
     const per = id => sim().perDay(id);
@@ -139,16 +146,18 @@
       const tags = (car.has(id) || id === 'coffee' ? '' : ' <span class="tag">' + (zh() ? '未上架' : 'not shelved') + '</span>') + (p.fest ? ` <span class="tag fest">${p.fest.icon} ${t('fest_tag')}</span>` : '') + (s.clear[id] ? ` <span class="tag warn">${t('clear_tag')}</span>` : '');
       return `<tr data-row="${id}" class="${isLow ? 'low' : ''}"><td>${icon(id)}</td><td class="nm">${esc(pnameO(id))}${tags}<span class="ow"></span></td>` +
         `<td class="n${nb ? '' : ' zero'}">${nb}</td><td class="n">${id === 'coffee' ? '—' : sim().onShelf(id)}</td><td class="n">${sim().inTransit(id) || ''}</td><td class="n">${s.today.sold[id] || 0}</td><td class="n opt">${sim().yestSold(id) == null ? '—' : sim().yestSold(id)}</td>` +
-        `<td class="n opt">${p.cost}</td><td class="n opt">${p.kind === 'hot' ? t('today_eat') : p.life ? t('days_n', p.life) : t('no_exp')}</td>` +
+        `<td class="n opt">${sim().costOf(id)}${sim().costMul(id) >= 1.03 ? '<span class="neg">↑</span>' : sim().costMul(id) <= 0.97 ? '<span class="pos">↓</span>' : ''}</td><td class="n opt">${p.kind === 'hot' ? t('today_eat') : p.life ? t('days_n', p.life) : t('no_exp')}</td>` +
         `<td><span class="qty"><button class="sm" data-d="${id}" data-v="-1">−</button><input type="number" inputmode="numeric" min="0" max="${MAXQ}" step="${p.pack}" data-q="${id}" value="${q}"><button class="sm" data-d="${id}" data-v="1">＋</button></span></td><td class="n sub opt">${q ? money(q * p.cost) : '—'}</td></tr>`; };
     let rows = lows.length ? `<tr class="grp lowg"><td colspan="11">⚠️ ${t('shortage')}</td></tr>` + lows.map(tr).join('') : '';
     for (const [k, e, fx] of KINDS) { const g = ids.filter(id => P[id].kind === k && !lows.includes(id)); if (!g.length) continue; rows += `<tr class="grp"><td colspan="11">${e} ${esc(CM.nm(FX[fx]))}</td></tr>` + g.map(tr).join(''); }
+    const wk = costLine(s.cost.now), nx = s.day % 7 >= 5 || s.day % 7 === 0 ? costLine(s.cost.next) : '';
     el.innerHTML = head('📦 ' + t('order'), `<span style="font-size:14px">${t('cash')} <b id="o-cash">${money(s.cash)}</b></span>`) +
+      `<div class="mut" style="font-size:12px;margin-bottom:4px">💹 ${t('cost_now')}：${wk || t('cost_flat')}${nx ? ' · ' + t('cost_next') + '：' + nx : ''}</div>` +
       `<table><tr><th></th><th>${t('product')}</th><th class="n">${t('back')}</th><th class="n">${t('shelf')}</th><th class="n">${t('transit')}</th><th class="n">${t('today_sold')}</th><th class="n opt">${t('yest')}</th><th class="n opt">${t('cost')}</th><th class="n opt">${t('life')}</th><th>${t('qty')}</th><th class="n opt">${t('total')}</th></tr>${rows}</table>` +
-      `<div class="foot"><div style="font-size:12px;opacity:.7;flex-basis:100%">${esc(t('target_note'))}</div><button class="sm" id="o-clr">${t('clear_all')}</button><button class="sm" id="o-fill">🎯 ${t('fill_target')}</button><b id="o-tot"></b><span id="o-short" class="neg" style="font-size:13px"></span>` +
+      `<div class="foot"><div style="font-size:12px;opacity:.7;flex-basis:100%">${esc(t('target_note'))}</div><button class="sm" id="o-clr">${t('clear_all')}</button><button class="sm" id="o-fill">🎯 ${t('fill_target')}</button><label class="sw2"><input type="checkbox" id="o-auto" ${s.auto.order ? 'checked' : ''}> ${t('auto_order')}</label><b id="o-tot"></b><span id="o-short" class="neg" style="font-size:13px"></span>` +
       `<button id="o-exp"></button><button class="pri" id="o-go"></button></div>`;
     bindClose(el);
-    const foot = () => { let tot = 0, n = 0; for (const id in cart) { tot += cart[id] * P[id].cost; n += cart[id]; }
+    const foot = () => { let tot = 0, n = 0; for (const id in cart) { tot += cart[id] * sim().costOf(id); n += cart[id]; }
       const late = s.minute > 22 * 60, ex = Math.round(tot * 1.5); $('o-exp').title = late ? t('late_express') : '';
       $('o-tot').textContent = t('total') + ': ' + (n ? money(tot) : '—'); $('o-cash').textContent = money(s.cash);
       $('o-short').textContent = late && n ? t('late_express') + (tot > s.cash ? ' · ' : '') : ''; $('o-short').textContent += n && tot > s.cash ? t('short_cash', money(tot - s.cash)) : n && ex > s.cash && !late ? t('short_cash', money(ex - s.cash)) + ' (' + t('express_short') + ')' : '';
@@ -156,12 +165,12 @@
       $('o-go').textContent = t('place_order'); $('o-go').disabled = !n || tot > s.cash;
       $('o-clr').disabled = !n; };
     const row = (id, typing) => { const tr_ = el.querySelector(`[data-row="${id}"]`), q = cart[id] || 0, p = P[id];
-      if (!typing) tr_.querySelector('input').value = q; tr_.querySelector('.sub').textContent = q ? money(q * p.cost) : '—';
+      if (!typing) tr_.querySelector('input').value = q; tr_.querySelector('.sub').textContent = q ? money(q * sim().costOf(id)) : '—';
       // fresh food: warn only well above a normal day, and say how much would be sensible
       const pd = per(id), cap = Math.floor(pd * Math.max(1, p.life) * 1.6), over = q && p.life && p.life <= 2 && have(id) + q > cap;
       tr_.querySelector('.ow').innerHTML = (adj[id] ? ` <span class="tag">${esc(adj[id])}</span>` : '') + (over ? ` <span class="tag warn">${t('over_warn')} · ${t('over_sugg', Math.max(0, cap - have(id)))}</span>` : ''); foot(); };
     const setQ = (id, v, typing) => { const pk = P[id].pack, raw = Math.max(0, Math.min(MAXQ, Math.round(+v || 0))), r = Math.min(MAXQ, Math.ceil(raw / pk) * pk);
-      adj[id] = r !== raw ? t('pack_adj', pk, r, r - raw, money((r - raw) * P[id].cost)) : ''; if (r) cart[id] = r; else delete cart[id]; row(id, typing); };
+      adj[id] = r !== raw ? t('pack_adj', pk, r, r - raw, money((r - raw) * sim().costOf(id))) : ''; if (r) cart[id] = r; else delete cart[id]; row(id, typing); };
     el.querySelectorAll('[data-d]').forEach(b => { const step = () => { adj[b.dataset.d] = ''; setQ(b.dataset.d, (cart[b.dataset.d] || 0) + P[b.dataset.d].pack * +b.dataset.v); }; let tmr = null;
       const stop = () => { clearTimeout(tmr); clearInterval(tmr); tmr = null; };
       b.onpointerdown = e => { e.preventDefault(); step(); CM.sfx.click(); tmr = setTimeout(() => { tmr = setInterval(step, 70); }, 380); };
@@ -170,30 +179,31 @@
     for (const id in cart) if (el.querySelector(`[data-row="${id}"]`)) row(id); else delete cart[id]; foot();
     $('o-clr').onclick = () => { for (const id of Object.keys(cart)) { delete cart[id]; adj[id] = ''; row(id); } };
     // fill to target (sim.target): recent sales, capped misses, fresh food at most a day, whole cases; then the whole order kept within a day's budget, shortages first
-    $('o-fill').onclick = () => { CM.sfx.click(); const want = {};
-      for (const id of ids) { if ((!car.has(id) && id !== 'coffee') || s.clear[id]) continue; const q = Math.min(MAXQ, sim().suggestQty(id, have(id))); if (q > 0) want[id] = q; }
-      const budget = Math.min(sim().orderBudget(), Math.max(0, s.cash)), cost = () => Object.keys(want).reduce((a, id) => a + want[id] * P[id].cost, 0); let cut = false;
-      // over budget: trim one case at a time from the item with the most days of stock after the order, so the emptiest shelves keep theirs
-      while (cost() > budget) { let best = null, bv = -1; for (const id in want) { const v = (have(id) + want[id]) / Math.max(1, per(id)); if (v > bv) { bv = v; best = id; } } if (!best) break; want[best] -= P[best].pack; if (want[best] <= 0) delete want[best]; cut = true; }
+    $('o-fill').onclick = () => { CM.sfx.click(); const pl = sim().planOrder(), want = pl.want;
       for (const id of Object.keys(cart)) { delete cart[id]; adj[id] = ''; if (el.querySelector(`[data-row="${id}"]`)) row(id); }
-      for (const id in want) { cart[id] = want[id]; adj[id] = ''; row(id); }
-      if (!Object.keys(want).length) UI.toast(t('fill_none')); else if (cut) UI.toast(t('fill_cut', money(budget)));
+      for (const id in want) if (el.querySelector(`[data-row="${id}"]`)) { cart[id] = want[id]; adj[id] = ''; row(id); }
+      if (!Object.keys(want).length) UI.toast(t('fill_none')); else if (pl.cut) UI.toast(t('fill_cut', money(pl.budget)));
       const fz = sim().festNear(); if (fz && fz.f.pids.some(id => !car.has(id))) UI.toast(t('need_fest')); };
     const send = ex => { document.activeElement && document.activeElement.blur && document.activeElement.blur(); const e = sim().order(Object.assign({}, cart), ex); if (e) { CM.sfx.bad(); UI.toast(t(e)); return; } for (const k in cart) { delete cart[k]; adj[k] = ''; } CM.sfx.truck(); check('order'); const st = el.scrollTop; orderSheet(el); el.scrollTop = st; };
+    $('o-auto').onchange = e => { s.auto.order = e.target.checked; UI.toast(t(s.auto.order ? 'auto_order_on' : 'auto_order_off')); };
     $('o-go').onclick = () => send(false); $('o-exp').onclick = () => send(true);
   }
 
+  // this week's (or next week's) wholesale swings, only the kinds that moved
+  const KIND_NM = { fridge: 'fridge', chill: 'chiller', shelf: 'shelf', hot: 'hot', coffee: 'coffee', frozen: 'freezer', rack: 'rack' };
+  const costLine = m => Object.keys(m || {}).filter(k => Math.abs(m[k] - 1) >= 0.03).map(k => `${esc(CM.nm(FX[KIND_NM[k]]))} ${m[k] > 1 ? '+' : ''}${Math.round((m[k] - 1) * 100)}%`).join('、');
   function priceList(el) {
     const s = S(), ids = CM.PORDER.filter(id => CM.avail(id, s.day) || sim().backCount(id) + sim().onShelf(id) > 0);
     const rows = ids.map(id => { const p = P[id], pr = s.prices[id], mg = Math.round((pr - p.cost) / pr * 100), diff = pr - p.price, lo = pr <= p.cost + 1 ? 'disabled' : '', hi = pr >= p.price * 2 ? 'disabled' : '';
       return `<tr><td>${icon(id)}</td><td class="nm">${esc(CM.pname(id))}${s.clear[id] ? ` <span class="tag warn">${t('clear_tag')}</span>` : p.fest ? ` <span class="tag fest">${p.fest.icon}</span>` : ''}</td><td class="n opt">${p.cost}</td><td class="n">${p.price}</td>` +
         `<td><span class="qty"><button class="sm" data-p="${id}" data-v="-5" ${lo}>−5</button><button class="sm" data-p="${id}" data-v="-1" ${lo}>−</button><b style="color:${diff > 0 ? '#b8402a' : diff < 0 ? '#2c7a42' : ''}">${pr}</b><button class="sm" data-p="${id}" data-v="1" ${hi}>＋</button><button class="sm" data-p="${id}" data-v="5" ${hi}>+5</button></span></td>` +
         `<td class="n${mg < 0 ? ' neg' : ''}">${mg}%</td><td class="n">${sim().yestSold(id) || 0}</td><td>${sim().promoOn(id) ? `<span class="tag fest">📣 ${t('promo_tag')}</span>` : s.clear[id] ? '' : `<button class="sm" data-promo="${id}" ${s.promo || sim().R.ended ? 'disabled' : ''} title="${esc(t('promo_hint'))}">📣</button>`}</td></tr>`; }).join('');
-    el.innerHTML = head('🏷️ ' + t('prices'), `<button class="sm" id="pr-reset">${zh() ? '全部恢復建議價' : 'Reset all'}</button>`) + `<div style="font-size:13px;opacity:.75;margin-bottom:6px">${t('price_hint')}<br>📣 ${esc(t('promo_hint'))}${s.promo ? ' · ' + esc(t('promo_used')) : ''}</div>` +
+    el.innerHTML = head('🏷️ ' + t('prices'), `<button class="sm" id="pr-reset">${zh() ? '全部恢復建議價' : 'Reset all'}</button>`) + `<div style="font-size:13px;opacity:.75;margin-bottom:6px">${t('price_hint')}<br>📣 ${esc(t('promo_hint'))}${s.promo ? ' · ' + esc(t('promo_used')) : ''}<br><label class="sw2"><input type="checkbox" id="pr-auto" ${s.auto.clear ? 'checked' : ''}> ${esc(t('auto_clear'))}</label></div>` +
       `<table><tr><th></th><th>${t('product')}</th><th class="n opt">${t('cost')}</th><th class="n">${t('sugg')}</th><th>${t('price')} (${zh() ? '上限 2 倍' : 'max 2×'})</th><th class="n">${t('margin')}</th><th class="n">${t('yest')}</th><th>${t('promo')}</th></tr>${rows}</table>`;
     bindClose(el);
     el.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { const id = b.dataset.p, p = P[id]; s.prices[id] = Math.max(p.cost + 1, Math.min(p.price * 2, s.prices[id] + +b.dataset.v)); delete s.clear[id]; CM.sfx.click(); const st = el.scrollTop; priceList(el); el.scrollTop = st; });
     el.querySelectorAll('[data-promo]').forEach(b => b.onclick = () => { const e = sim().promo(b.dataset.promo); if (e) { CM.sfx.bad(); UI.toast(t(e)); } else CM.sfx.sale(); const st = el.scrollTop; priceList(el); el.scrollTop = st; });
+    $('pr-auto').onchange = e => { s.auto.clear = e.target.checked; };
     $('pr-reset').onclick = () => { for (const id in P) if (!s.clear[id] && !sim().promoOn(id)) s.prices[id] = P[id].price; const st = el.scrollTop; priceList(el); el.scrollTop = st; };
   }
 
@@ -202,6 +212,9 @@
   const pct = v => (v >= 0 ? '+' : '') + Math.round(v * 100) + '%';
   function statLine(x) { const tr = CM.TRAITS[x.trait] || {}, sp = CM.staffSpeed(x) * (tr.spd || 1);
     return `<div class="sl">${t('st_sta')} ${dots(x.sta)} <span class="mut">${zh() ? '每班累' : 'tires'} −${30 - x.sta * 4}%</span></div><div class="sl">${t('st_spd')} ${dots(x.spd)} <span class="mut">${zh() ? '結帳／補貨' : 'till / restock'} ${pct(sp - 1)}</span></div><div class="sl">${t('st_frd')} ${dots(x.frd)} <span class="mut">${t('cov_serve')} ${x.frd}/5</span></div>`; }
+  // which stat the shift wants, and whether this person has it (4+ = +10%); suggest the other shift when it fits better
+  function matchLine(x) { if (x.shift === 'off' || x.trainDay) return ''; const need = sim().MATCH[x.shift], ok = sim().matched(x), other = x.shift === 'day' ? 'eve' : 'day', alt = !ok && x[sim().MATCH[other]] >= 4 && !(CM.TRAITS[x.trait] || {}).eveOnly;
+    return `<div class="${ok ? 'pos' : 'mut'}" style="font-size:12px">${ok ? '✓ ' + t('match_ok', t(x.shift === 'day' ? 'shift_day' : 'shift_eve'), t('st_' + need)) : t('match_no', t(x.shift === 'day' ? 'shift_day' : 'shift_eve'), t('st_' + need), x[need])}${alt ? ' · ' + t('match_alt', t(other === 'day' ? 'shift_day' : 'shift_eve')) : ''}</div>`; }
   function traitLine(x) { const tr = CM.TRAITS[x.trait]; return x.trait === 'none' ? '' : `<div class="mut">${t('st_trait')}：<b>${esc(CM.nm(tr))}</b>（${esc(zh() ? tr.dz : tr.de)}）</div>`; }
   const skillTags = x => x.skills.length ? x.skills.map(k => `<span class="tag sk" title="${esc(zh() ? CM.SKILLS[k].dz : CM.SKILLS[k].de)}">${CM.SKILLS[k].icon} ${esc(CM.nm(CM.SKILLS[k]))}</span>`).join('') : `<span class="mut">${t('st_noskill')}</span>`;
   function staffPanel(el) {
@@ -213,7 +226,7 @@
       return `<div class="cov"><b>${sh === 'day' ? t('shift_day') : t('shift_eve')}</b> <span>${c.n ? esc(t('cov_crew', c.n, c.names.join('、'))) : t('cov_owner')}</span><br><span class="mut">${esc(parts.join(' · '))}</span></div>`; };
     const mine = s.staff.map((x, i) => { const tired = x.energy < 50, picks = sim().skillPicks(x);
       return `<div class="card"><div class="ch"><b>👤 ${esc(x.name)}</b><span class="tag">${t('st_lvl', x.lvl)}</span>${x.lvl < 5 ? `<span class="xp"><i style="width:${x.xp / CM.XPN[x.lvl] * 100}%"></i></span><span class="mut">${t('st_xp', Math.floor(x.xp), CM.XPN[x.lvl])}</span>` : ''}<span class="sp"></span><span class="w">${t('wage')} <b>${money(x.wage)}</b></span></div>` +
-        traitLine(x) + `<div class="stats">${statLine(x)}<div class="sl">${t('st_energy')} <span class="bar en"><i style="width:${x.energy}%;background:${tired ? '#e8a040' : ''}"></i></span> ${x.energy}%${tired ? ` <span class="neg">${t('c_tired', Math.round(sim().effOf(x) * 100))}</span>` : ''}</div></div>` +
+        traitLine(x) + matchLine(x) + `<div class="stats">${statLine(x)}<div class="sl">${t('st_energy')} <span class="bar en"><i style="width:${x.energy}%;background:${tired ? '#e8a040' : ''}"></i></span> ${x.energy}%${tired ? ` <span class="neg">${t('c_tired', Math.round(sim().effOf(x) * 100))}</span>` : ''}</div></div>` +
         `<div>${t('st_skills')}：${skillTags(x)}</div>` +
         (picks ? `<div class="pick"><b>${t('pick_skill')}</b>${picks.map(k => `<button class="sm pri" data-learn="${i}:${k}">${CM.SKILLS[k].icon} ${esc(CM.nm(CM.SKILLS[k]))}</button><div class="mut">${esc(zh() ? CM.SKILLS[k].dz : CM.SKILLS[k].de)}</div>`).join('')}${x.rrLvl !== x.lvl ? `<button class="sm" data-rr="${i}">${t('reroll')}</button>` : ''}</div>` : '') +
         (UI.training === x ? `<div class="pick">${esc(t('train_pick'))}<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${['sta', 'spd', 'frd'].map(k => `<button class="sm pri" data-tr="${i}:${k}" ${x[k] >= 5 ? 'disabled' : ''}>+${t('st_' + k)}<br><span style="font-size:11px;font-weight:400">${t('train_wage', money(x.wage), money(sim().wageAfterTrain(x, k)))}</span></button>`).join('')}<button class="sm" id="tr-x">${t('cancel')}</button></div></div>` : '') +
@@ -288,14 +301,25 @@
     if (!s.rival.open) return `<h3>🔍 ${t('scout')}</h3><div class="mut">${esc(t('scout_closed'))}</div>`;
     const r = UI.scoutRes && UI.scoutRes.day === s.day ? UI.scoutRes : null;
     return `<h3>🔍 ${t('scout')}</h3>` + (r ? `<div>${t('scout_share', Math.round(r.share * 100) + '%')} · ${t('scout_idx', Math.round(r.mine * 100), Math.round(r.theirs * 100))}</div><div class="${r.promoTmr ? 'neg' : 'mut'}">${t(r.promoTmr ? 'scout_promo_yes' : 'scout_promo_no')}</div>` +
+      (r.hot && r.hot.length ? `<div>${t('scout_hot')}：${r.hot.map(p => `${icon(p)} ${esc(CM.pname(p))}`).join('　')} <span class="mut">${t('scout_band')}</span></div>` : '') +
       (r.dear.length ? `<div>${t('scout_dear')}：${r.dear.map(p => `${icon(p)} ${esc(CM.pname(p))} ${s.prices[p]}/${P[p].price}`).join('　')} <button class="sm" data-gop="1">${t('go_price')}</button></div>` : `<div class="mut">${t('scout_ok')}</div>`)
       : `<button class="sm pri" id="sc-go">🔍 ${t('scout_btn', money(sim().SCOUT_COST))}</button> <span class="mut">${esc(t('scout_what'))}</span>`);
   }
-  const CMP_ICON = { pricey: '💸', soldout: '❓', notsold: '🚫', wait: '⏳', dirty: '🧹' };
+  const CMP_ICON = { pricey: '💸', soldout: '❓', notsold: '🚫', wait: '⏳', dirty: '🧹', maze: '🌀' };
   function cmpLine([key, n]) { const [k, pid] = key.split(':'), nm = pid ? CM.pname(pid) : '';
-    const what = k === 'pricey' ? t('th_pricey', nm) : k === 'soldout' ? (zh() ? nm + '賣完了' : nm + ' sold out') : k === 'notsold' ? (zh() ? '店裡沒賣' + nm : nm + ' not sold here') : k === 'wait' ? t('r_wait') : t('r_dirty');
+    const what = k === 'pricey' ? t('th_pricey', nm) : k === 'soldout' ? (zh() ? nm + '賣完了' : nm + ' sold out') : k === 'notsold' ? (zh() ? '店裡沒賣' + nm : nm + ' not sold here') : k === 'wait' ? t('r_wait') : k === 'maze' ? t('r_maze') : t('r_dirty');
     const fix = k === 'soldout' && pid === 'coffee' ? t('fix_beans') : t('fix_' + k);
     return `<div>${pid ? icon(pid) : ''} ${CMP_ICON[k] || ''} <b>${esc(what)}</b> ×${n} <span class="mut">${esc(fix)}</span></div>`; }
+  // tasks, little helpers, range, layout, rival trend, next week's wholesale prices
+  function extraRep(r) { const L = [];
+    if (r.tasks && r.tasks.length) L.push(`<h3>🎯 ${t('tasks')}</h3>` + r.tasks.map(x => `<div class="${x.done ? 'pos' : 'mut'}">${x.done ? '✅' : '✖'} ${esc(sim().taskText(x))}${x.done ? ' +' + money(x.bonus) : ''}</div>`).join(''));
+    const d = r.decor || {}, fx = [];
+    if (d.cat >= 1) fx.push(t('eff_cat', Math.round(d.cat))); if (d.sample >= 1) fx.push(t('eff_sample', Math.round(d.sample))); if (d.plant >= 1) fx.push(t('eff_plant', Math.round(d.plant)));
+    if (r.kinds != null) fx.push(r.kinds >= 6 ? t('eff_range_ok', r.kinds) : t('eff_range_no', r.kinds)); if (r.detour > 1.6) fx.push(t('eff_maze', r.detour)); if (r.markdown) fx.push(t('eff_markdown', r.markdown)); if (r.impulse) fx.push(t('eff_impulse', r.impulse));
+    if (fx.length) L.push(`<h3>🪴 ${t('eff_title')}</h3>` + fx.map(x => `<div class="mut">· ${esc(x)}</div>`).join(''));
+    if (r.rivalShare != null) { const a = Math.round(r.rivalShare * 100), b = r.rivalPrev != null ? Math.round(r.rivalPrev * 100) : null; L.push(`<div style="margin-top:6px">🏪 ${t('rival_line', CM.nm(CM.RIVAL), a + '%')}${b != null ? ` <span class="${a > b ? 'neg' : 'pos'}">(${t('yest')} ${b}% ${a > b ? '↑' : a < b ? '↓' : '→'})</span>` : ''}</div>`); }
+    if (r.costNext) { const c = costLine(r.costNext); L.push(`<div class="mut" style="margin-top:4px">💹 ${t('cost_next')}：${c || t('cost_flat')}${r.costWkNext ? ' · ' + t('cost_tmr') : ''}</div>`); }
+    return L.join(''); }
   function staffRep(r) {
     if (!r.staff || !r.staff.length) return '';
     return `<h3>${t('staff_rep')}</h3>` + r.staff.map(x => { const L = [];
@@ -305,38 +329,46 @@
   }
   // end-of-day report (pauses the game until continued)
   UI.dayReport = function (r) {
-    UI.setMode(null); UI.hideFx(); UI.modal = 'dayrep'; const el = $('modal'); el.classList.remove('hidden'); el.style.maxWidth = ''; el.scrollTop = 0;
+    UI.setMode(null); UI.hideFx(); const first = UI.repShown !== r.day; UI.repShown = r.day; UI.modal = 'dayrep'; const el = $('modal'); el.classList.remove('hidden'); el.style.maxWidth = ''; el.scrollTop = 0;
+    if (first) setTimeout(() => (r.net >= 0 ? CM.sfx.good() : CM.sfx.meh()), 150); // a jingle once per closing, not on every return to the report
     const row = (k, v, neg) => `<tr><td>${t(k)}</td><td class="n ${neg ? 'neg' : ''}">${neg && v ? '−' : ''}${money(v)}</td></tr>`;
     const remedy = id => { const b = sim().backCount(id), on = sim().carried().has(id); return !on ? t('fix_notsold') : id === 'coffee' && !b ? t('fix_beans') : !b ? t('back') + ' 0 ' + t('fix_soldout') : ''; };
     const list = (a, f, rem) => a.length ? a.map(([id, n]) => `<div>${icon(id)} ${esc(CM.pname(id))} × ${n}${f || ''}${rem ? ` <span class="mut">${esc(remedy(id))}</span>` : ''}</div>`).join('') : '<div style="opacity:.6">—</div>';
     const w = CM.WEATHER[r.tmrWeather], ev = r.tmrEvent && CM.EVENTS.find(e => e.id === r.tmrEvent), fz = r.fest && CM.FESTIVALS.find(f => f.id === r.fest.id);
-    const fl = r.flow || {}, order = ['sales', 'fees', 'fxsold', 'clearance', 'orders', 'fixtures', 'upgrade', 'training', 'promo', 'scout', 'rent', 'wages', 'power'];
+    const fl = r.flow || {}, order = ['sales', 'fees', 'fxsold', 'clearance', 'orders', 'fixtures', 'upgrade', 'training', 'promo', 'scout', 'task', 'cheat', 'rent', 'wages', 'power'];
     const cf = r.startCash == null ? '' : `<h3>${t('cash_flow')}</h3><table class="cf"><tr><td>${t('cf_start')}</td><td class="n">${money(r.startCash)}</td></tr>` +
       order.filter(k => fl[k]).map(k => `<tr><td>${t('f_' + k)}</td><td class="n ${fl[k] < 0 ? 'neg' : 'pos'}">${fl[k] < 0 ? '−' : '+'}${money(Math.abs(fl[k]))}</td></tr>`).join('') +
       `<tr class="tot"><td>${t('cf_end')}</td><td class="n">${money(r.cash)}</td></tr></table>`;
     const rs = r.reasons || {}, rkeys = ['soldout', 'notsold', 'pricey', 'wait', 'dirty', 'happy'].filter(k => rs[k]);
     const repLine = r.repStart == null ? '' : `<div style="margin-top:4px">${t('rep_change', Math.round(r.repStart), Math.round(r.repV))}</div>` +
       (rkeys.length ? `<div style="font-size:13px;opacity:.85">${t('reasons_title')}: ${rkeys.map(k => `<span class="tag ${k === 'happy' ? '' : 'warn'}">${t('r_' + k)} ×${rs[k]}</span>`).join('')}</div>` : '');
-    const lostBox = r.lostN == null ? '' : `<h3>${t('lost_title')}</h3><div>${t('lost_line', r.lostN, Math.round(100 * r.lostN / Math.max(1, r.lostN + r.soldN)), `<b class="neg">${money(r.lostV)}</b>`)}</div>` + (r.walk ? `<div class="mut">${t('walkout', r.walk)}</div>` : '');
+    // loss rate against a goal for the difficulty (easy: day 1 ≤35%, then ≤25%; standard ≤45% / ≤30%), so a good day reads as one
+    const lr = Math.round(100 * r.lostN / Math.max(1, r.lostN + r.soldN)), goal = S().easy ? (r.day <= 1 ? 35 : 25) : (r.day <= 1 ? 45 : 30);
+    const lostBox = r.lostN == null ? '' : `<h3>${t('lost_title')}</h3><div>${t('lost_line', r.lostN, lr, `<b class="neg">${money(r.lostV)}</b>`)}</div><div class="${lr <= goal ? 'pos' : 'neg'}" style="font-weight:700">${t(lr <= goal ? 'loss_goal_ok' : 'loss_goal_no', lr, S().easy ? t('lvl_easy') : t('lvl_std'), goal)}</div>` + (r.notN ? `<div class="mut">${t('not_carried', r.notN)}</div>` : '') + (r.walk ? `<div class="mut">${t('walkout', r.walk)}</div>` : '');
     el.innerHTML = `<h2><span>🌙 ${t('day', r.day)} · ${t('end_day')}</span></h2>` + (r.bankrupt ? `<div class="neg" style="font-weight:700;margin-bottom:8px">💸 ${esc(t('bankrupt'))}</div>` : r.cash < 0 ? `<div class="neg" style="font-weight:700;margin-bottom:8px">${esc(t('debt_warn'))} (${r.debtDays}/3)</div>` : '') +
       (fz ? `<div class="festbox">${fz.icon} ${esc(t('fest_soon', '', CM.nm(fz), r.fest.inDays, fz.pids.map(CM.pname).join('、'), r.fest.sugg))}</div>` : '') +
       `<div class="rep-grid"><div><table>` + row('revenue', r.rev) + row('cogs', r.cogs, 1) + `<tr><td><b>${t('gross')}</b></td><td class="n"><b>${money(r.gross)}</b></td></tr>` +
-      row('rent', r.rent, 1) + row('wages', r.wages, 1) + row('power', r.power, 1) + row('waste', r.waste, 1) + (r.training ? row('f_training', r.training, 1) : '') + (r.mkt ? row('f_mkt', r.mkt, 1) : '') + (r.fees ? row('fees', r.fees) : '') +
-      `</table><div style="font-size:12px;opacity:.7;margin-top:4px">${esc(t('net_note'))}</div><div style="margin-top:8px">${t('net')}: <span class="net ${r.net >= 0 ? 'pos' : 'neg'}">${money(r.net)}</span></div><div style="margin-top:4px">${t('cash')}: <b>${money(r.cash)}</b></div>` +
+      row('rent', r.rent, 1) + row('wages', r.wages, 1) + row('power', r.power, 1) + row('waste', r.waste, 1) + (r.training ? row('f_training', r.training, 1) : '') + (r.mkt ? row('f_mkt', r.mkt, 1) : '') + (r.buyDiff ? row('buy_diff', Math.abs(r.buyDiff), r.buyDiff > 0) : '') + (r.bonus ? row('f_task', r.bonus) : '') + (r.fees ? row('fees', r.fees) : '') +
+      `</table><div style="font-size:12px;opacity:.7;margin-top:4px">${esc(t('net_note'))}</div><div style="margin-top:8px">${t('net')}: <span class="net pop ${r.net >= 0 ? 'pos' : 'neg'}">${r.net >= 0 ? '+' : ''}${money(r.net)}</span></div><div style="margin-top:4px">${t('cash')}: <b>${money(r.cash)}</b></div>` +
       `<div style="margin-top:4px">${t('customers')}: <b>${r.cust}</b> · ${t('sat')}: <b>${Math.round(r.sat)}</b></div>` + repLine + cf +
       (r.wasteN ? `<div style="margin-top:4px;color:#b8402a">${t('expired', r.wasteN)}</div>` : '') + chart(S().history) +
       `</div><div>${r.cmp && r.cmp.length ? `<h3 style="margin-top:0">${t('cmp_title')}</h3>` + r.cmp.map(cmpLine).join('') : ''}${lostBox}` +
-      `<h3>${t('best')}</h3>${list(r.best)}<h3>${t('missed')}</h3>${list(r.missed, '', true)}` + staffRep(r) +
+      extraRep(r) + `<h3>${t('best')}</h3>${list(r.best)}<h3>${t('missed')}</h3>${list(r.missed, '', true)}` + staffRep(r) +
       `<div style="height:10px"></div><b>${t('weather_tmr')}</b>: ${w.icon} ${esc(CM.nm(w))}` + (ev ? `<div>🎪 <b>${t('event_tmr')}</b>: ${esc(CM.nm(ev))}</div>` : '') + (r.rivalSoon ? `<div style="color:#b8402a">⚠️ ${esc(t('rival_open', CM.nm(CM.RIVAL)))}</div>` : '') +
       r.goals.map(g => `<div style="margin-top:6px;font-weight:700;color:${g.ok ? '#2c7a42' : '#b8402a'}">${g.ok ? '🏆 ' + t('goal_ok', g.text) : '❌ ' + t('goal_fail', g.text)}</div>`).join('') +
       `</div></div><div class="foot"><button class="pri" id="r-go" style="font-size:17px">${r.final ? t('final') + ' ▶' : t('next_day', r.day + 1) + ' ▶'}</button></div>`;
     $('r-go').onclick = () => { CM.sfx.click(); $('modal').classList.add('hidden'); UI.modal = null; r.final ? UI.finalScreen() : CM.main.nextDay(); };
   };
+  // the end of the month: the block's standings, what became of the rival, and your title
+  function finale(s, grade) { const st = sim().standings(), me = st.findIndex(x => x.id === 'you') + 1, nm = { you: t('you'), rival: CM.nm(CM.RIVAL), grocer: t('grocer') };
+    const rv = st.findIndex(x => x.id === 'rival') + 1, ending = t(me < rv ? 'rival_end_win' : 'rival_end_lose', CM.nm(CM.RIVAL));
+    return `<div class="finale"><div class="ttl">${t('title_' + grade)}${s.cheats && Object.keys(s.cheats).some(k => k !== 'ding') ? ' <span class="mut">' + t('cheated') + '</span>' : ''}</div><h3>🏆 ${t('standing')}</h3>` +
+      st.map((x, i) => `<div class="rank${x.id === 'you' ? ' me' : ''}"><b>${['🥇', '🥈', '🥉'][i]} ${esc(nm[x.id])}</b><span>${money(x.v)}</span></div>`).join('') + `<div class="mut" style="margin-top:6px">${esc(ending)}</div></div>`; }
   UI.finalScreen = function () {
     const s = S(), a = CM.assets(s), grade = a >= 300000 ? 'S' : a >= 220000 ? 'A' : a >= 180000 ? 'B' : a >= 120000 ? 'C' : 'D';
-    UI.modal = 'final'; const el = $('modal'); el.classList.remove('hidden');
+    UI.modal = 'final'; const el = $('modal'); el.classList.remove('hidden'); setTimeout(() => CM.sfx.good(), 200); setTimeout(() => CM.sfx.level(), 900);
     el.innerHTML = `<h2>🏁 ${s.debtDays >= 3 ? esc(t('bankrupt')) : t('final')}${s.easy ? ' · ' + t('easy_tag') : ''}</h2><div style="text-align:center;font-size:20px">${t('assets')}: <b>${money(a)}</b><div style="font-size:72px;font-weight:900;color:#c8902a;text-shadow:0 3px 0 #7a4a24">${grade}</div>${t('grade')}</div>` +
-      chart(s.history) + CM.GOALS.map(g => `<div>${s.goals[g.day] ? '✅' : '❌'} ${esc(CM.nm(g))}</div>`).join('') +
+      finale(s, grade) + chart(s.history) + CM.GOALS.map(g => `<div>${s.goals[g.day] ? '✅' : '❌'} ${esc(CM.nm(g))}</div>`).join('') +
       `<div style="text-align:right;margin-top:12px"><button class="pri" id="f-new">${t('play_again')}</button></div>`;
     $('f-new').onclick = () => { localStorage.removeItem('cm_save'); CM.main.leaving = true; location.reload(); };
   };
@@ -345,9 +377,11 @@
     el.innerHTML = head('⚙️ ' + t('menu')) + `<div style="display:flex;flex-direction:column;gap:9px;max-width:420px">` +
       `<div style="font-size:12px;opacity:.7">${t('autosave_note')}</div><button id="mn-save">💾 ${t('save')}</button><button id="mn-lang">🌐 ${t('lang')}</button><button id="mn-snd">${CM.sfx.on ? '🔊 ' + t('sound_on') : '🔇 ' + t('sound_off')}</button>` +
       `<button id="mn-24" ${can24 ? '' : 'disabled'}>🌙 ${t('open24')} · ${money(30000)} ${s.open24 ? '✅' : s.day < 10 ? '(' + t('locked_day', 10) + ')' : ''}</button>` +
+      `<div style="display:flex;gap:6px"><input id="mn-code" placeholder="${t('code_ph')}" style="flex:1;min-width:0"><button class="sm" id="mn-cgo">${t('code_go')}</button></div>` +
       `<button id="mn-tut">❓ ${zh() ? '教學' : 'Tutorial'}</button><button class="warn" id="mn-title">🏠 ${t('quit_title')}</button></div>`;
     bindClose(el);
     $('mn-save').onclick = () => { CM.sim.save(); UI.toast(t('saved')); };
+    $('mn-cgo').onclick = () => { const r = sim().cheat($('mn-code').value); $('mn-code').value = ''; UI.toast(t(r), true); if (r === 'cheat_ding') CM.sfx.door(); else if (/^cheat_(cash|cat)$/.test(r)) CM.sfx.level(); else CM.sfx.bad(); };
     $('mn-lang').onclick = () => { CM.lang = zh() ? 'en' : 'zh'; localStorage.setItem('cm_lang', CM.lang); UI.applyLang(); };
     $('mn-snd').onclick = () => { CM.sfx.toggle(); menuPanel(el); };
     $('mn-24').onclick = () => { if (s.cash < 30000) return UI.toast(t('no_money')); s.cash -= 30000; sim().addFlow('upgrade', -30000); s.open24 = true; menuPanel(el); };
@@ -362,7 +396,9 @@
   function palette() {
     const s = S(), el = $('palette');
     const gh = CM.render.ghost;
-    el.innerHTML = `<div class="bar2"><span class="hint">${gh ? t('tap_again') + ' · ' : ''}${t('build_hint')}</span>${gh ? `<button class="sm" id="pl-rot">⟳ ${t('rotate')}</button><button class="sm" id="pl-x">✕ ${t('cancel')}</button>` : `<span class="thm">🎨 ${t('theme')} <span class="mut">${money(1500)}</span>${CM.THEMES.map((th, i) => `<button class="sw${(s.theme || 0) === i ? ' on' : ''}" data-th="${i}" title="${esc(CM.nm(th))}" style="background:${th.sw}">${(s.theme || 0) === i ? '✓' : ''}</button>`).join('')}</span>`}</div><div class="row">` + CM.FIX_ORDER.map(k => { const d = FX[k], lock = d.day > s.day; return `<button data-b="${k}" ${lock ? 'disabled' : ''} title="${d.slots ? t('fx_slots', d.slots, d.cap || '∞') : ''} ${d.power ? t('fx_power', d.power) : ''}">${fxIcon(k)}<b>${esc(CM.nm(d))}</b>${lock ? t('locked_day', d.day) : money(d.price)}</button>`; }).join('') + '</div>';
+    el.innerHTML = `<div class="bar2"><span class="hint">${gh ? t('tap_again') + ' · ' : ''}${t('build_hint')}</span>${gh ? `<button class="sm" id="pl-rot">⟳ ${t('rotate')}</button><button class="sm" id="pl-x">✕ ${t('cancel')}</button>` : `<span class="thm" title="${esc(t('flow_tip'))}">${sim().R.detour > 1.6 ? `<span class="neg">🌀 ${t('flow_bad', sim().R.detour)}</span>` : `<span class="pos">🚶 ${t('flow_ok')}</span>`}</span><span class="thm">📐 ${t('layouts')} ${[0, 1, 2].map(i => `<button class="sm lay" data-ls="${i}" title="${t('lay_save')}">💾${i + 1}</button><button class="sm lay" data-ll="${i}" ${s.layouts[i] ? '' : 'disabled'} title="${t('lay_load')}">📂${i + 1}</button>`).join('')}</span><span class="thm">🎨 ${t('theme')} <span class="mut">${money(1500)}</span>${CM.THEMES.map((th, i) => `<button class="sw${(s.theme || 0) === i ? ' on' : ''}" data-th="${i}" title="${esc(CM.nm(th))}" style="background:${th.sw}">${(s.theme || 0) === i ? '✓' : ''}</button>`).join('')}</span>`}</div><div class="row">` + CM.FIX_ORDER.map(k => { const d = FX[k], lock = d.day > s.day; return `<button data-b="${k}" ${lock ? 'disabled' : ''} title="${d.slots ? t('fx_slots', d.slots, d.cap || '∞') : ''} ${d.power ? t('fx_power', d.power) : ''}">${fxIcon(k)}<b>${esc(CM.nm(d))}</b>${lock ? t('locked_day', d.day) : money(d.price)}${CM.FX_NOTE[k] ? `<span class="fxn">${esc(CM.nm(CM.FX_NOTE[k]))}</span>` : d.size !== 2 && d.slots ? `<span class="fxn">${t('fx_size', d.size, d.slots, d.cap)}</span>` : ''}</button>`; }).join('') + '</div>';
+    el.querySelectorAll('[data-ls]').forEach(b => b.onclick = () => { sim().saveLayout(+b.dataset.ls); CM.sfx.click(); UI.toast(t('lay_saved', +b.dataset.ls + 1)); palette(); });
+    el.querySelectorAll('[data-ll]').forEach(b => b.onclick = () => { const r = sim().loadLayout(+b.dataset.ll); if (r.err) { CM.sfx.bad(); UI.toast(t(r.err)); } else { CM.sfx.sale(); UI.toast(t('lay_loaded', +b.dataset.ll + 1) + (r.missing.length ? ' ' + t('lay_missing', r.missing.map(k => CM.nm(FX[k])).join('、')) : ''), !!r.missing.length); } palette(); });
     el.querySelectorAll('[data-th]').forEach(b => b.onclick = () => { const e = sim().setTheme(+b.dataset.th); if (e) { CM.sfx.bad(); UI.toast(t(e)); } else { CM.sfx.sale(); UI.toast(t('theme_ok', CM.nm(CM.THEMES[+b.dataset.th]))); } palette(); });
     if (gh) { $('pl-rot').onclick = () => CM.main.rotateGhost(); $('pl-x').onclick = () => { CM.render.ghost = null; palette(); }; }
     el.querySelectorAll('[data-b]').forEach(b => b.onclick = () => { CM.sfx.click(); CM.render.ghost = Object.assign({ type: b.dataset.b, rot: 0 }, freeSpot(b.dataset.b)); CM.render.sel = null; palette(); });

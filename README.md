@@ -19,6 +19,11 @@ Play: https://wwang17-crypto.github.io/Corner_Mart/
 - Opening checklist, weekly profit and loss with gross profit by category; any open panel pauses the clock.
 - One-day sales (20% off one item, flyers NT$500), scouting the rival (their share, prices, tomorrow's sale), a 30-day calendar, floor and wall colour schemes.
 - Training is a course day (half pay); the stat and level come at closing. The shift summary shows checkout speed and restocking hands as numbers.
+- Layout matters: goods by the door or the till sell 20% more (and people in line grab things by the till); a layout that makes customers walk the long way round to pay annoys them. Small, standard and long shelves; three saved layouts.
+- Little helpers: plants (less litter), recycling bins, a lucky cat (+4% customers), a tasting table (new items sell more). A varied range brings more customers; one product carrying the shop fades past 40% of sales.
+- Wholesale prices move up to ±10% a week, with next week's list shown ahead. Mornings want charm, evenings stamina: a good match works 10% better.
+- Three small tasks a day with a bonus; automatic nightly ordering and evening markdowns; the rival's daily share and specials; an end-of-month ranking with a title. Hidden clerk and a few old-style codes in the menu.
+- Sounds (synthesised): door chime, scanner beep and till, shelf filled, day-end jingle, level-up; a sound switch on the top bar.
 
 Controls: click furniture to restock / change products, Space pauses, 1-4 set the speed, R rotates while placing, Esc cancels.
 
