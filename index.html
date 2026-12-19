@@ -48,7 +48,7 @@
   #palette button { width: 92px; display: flex; flex-direction: column; align-items: center; font-size: 12px; padding: 4px; }
   #palette button img { height: 46px; max-width: 80px; object-fit: contain; }
   #palette .hint { font-size: 12px; max-width: 170px; align-self: center; opacity: .8; }
-  #toasts { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); z-index: 20; display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; }
+  #toasts { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); z-index: 9; display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; }
   .toast { background: rgba(58,42,26,.92); color: #fff7e6; padding: 7px 14px; border-radius: 10px; font-size: 15px; animation: tin .25s ease-out; max-width: 70vw; text-align: center; }
   @keyframes tin { from { opacity: 0; transform: translateY(-8px); } }
   .rep-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .rep-grid table td.n { width: 110px; }
@@ -63,6 +63,28 @@
   #title h1 { margin: 0; font-size: clamp(40px, 7vw, 76px); color: #fff3d6; text-shadow: 0 4px 0 #7a4a24, 0 8px 22px rgba(0,0,0,.6); letter-spacing: 4px; }
   #title .sub { color: #ffe9bf; font-size: 18px; margin: 6px 0 22px; text-shadow: 0 2px 6px #000; }
   #title .btns { display: flex; gap: 12px; } #title button { font-size: 19px; padding: 9px 22px; }
+  /* responsive: UI chrome scales with --z (set in main.js); tall screens get a top bar + bottom dock */
+  #hud, #dock, #info, #fxp, #modal, #palette, #tut, #toasts, #confirm, #rot { zoom: var(--z, 1); }
+  button:focus-visible, input:focus-visible { outline: 3px solid #2f7de1; outline-offset: 2px; }
+  #info .btn { margin-top: 6px; width: 100%; }
+  #palette { flex-direction: column; align-items: stretch; } #palette .row { display: flex; gap: 7px; overflow-x: auto; } #palette .bar2 { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+  #palette .bar2 .hint { flex: 1; max-width: none; }
+  .qty input { width: 52px; text-align: center; font: inherit; border: 1px solid var(--wood2); border-radius: 6px; padding: 1px 2px; background: #fff; }
+  td.nm, td.n { white-space: nowrap; } th { white-space: nowrap; } .tag.warn { background: #f6d2b8; color: #8a3020; }
+  .cf td { padding: 2px 4px; } .cf tr.tot td { border-top: 2px solid var(--wood2); font-weight: 700; }
+  #confirm { position: fixed; z-index: 50; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 360px; }
+  #rot { position: fixed; z-index: 25; left: 50%; top: 64px; transform: translateX(-50%); background: rgba(58,42,26,.92); color: #fff7e6; padding: 8px 12px; border-radius: 10px; font-size: 14px; display: flex; gap: 8px; align-items: center; white-space: nowrap; }
+  body.portrait #hud { top: 6px; left: 6px; right: 6px; transform: none; flex-wrap: wrap; justify-content: center; row-gap: 4px; white-space: normal; padding: 5px 8px; }
+  body.portrait #hud .sep { display: none; }
+  body.portrait #dock { top: auto; bottom: 6px; left: 6px; right: 6px; transform: none; flex-direction: row; justify-content: center; }
+  body.portrait #dock button { width: auto; flex: 1; max-width: 84px; font-size: 13px; }
+  body.portrait #info { top: auto; right: 6px; left: 6px; width: auto; display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 5px 8px; }
+  body.portrait #info .btn { width: auto; margin: 0; flex: none; }
+  body.portrait #tut { left: 6px; right: 6px; width: auto; bottom: 150px; }
+  body.portrait #fxp { left: 6px; right: 6px; width: auto; bottom: 6px; max-height: 70vh; }
+  body.portrait .modal { width: calc(100vw / var(--z, 1) - 12px); max-height: 92vh; }
+  body.portrait .rep-grid { grid-template-columns: 1fr; }
+  body.portrait #palette { left: 6px; right: 6px; transform: none; bottom: 6px; max-width: none; }
   .chart { display: flex; align-items: flex-end; gap: 4px; height: 90px; padding-top: 6px; } .chart div { flex: 1; background: var(--green); border-radius: 3px 3px 0 0; position: relative; min-height: 2px; } .chart div.neg { background: var(--red); }
   .chart span { position: absolute; bottom: -16px; left: 0; right: 0; text-align: center; font-size: 10px; opacity: .7; }
 </style>
@@ -84,7 +106,9 @@
   <div id="speed"></div>
 </div>
 <div id="dock" class="hidden"></div>
-<div id="info" class="hidden"></div>
+<div id="info" class="hidden"><div id="info-t"></div><button id="restock-all" class="pri btn"></button></div>
+<div id="confirm" class="panel hidden"></div>
+<div id="rot" class="hidden"></div>
 <div id="toasts"></div>
 <div id="fxp" class="panel hidden"></div>
 <div id="modal" class="panel modal hidden"></div>

@@ -9,7 +9,8 @@
   const UI = CM.ui = { mode: null, modal: null };
 
   // ---------------- toasts ----------------
-  UI.toast = (text, long) => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = text; $('toasts').appendChild(d); setTimeout(() => d.remove(), long ? 6500 : 2600); while ($('toasts').children.length > 4) $('toasts').firstChild.remove(); };
+  UI.toast = (text, long) => { const old = [...$('toasts').children].find(x => x.textContent === text); if (old) { clearTimeout(old._t); old._t = setTimeout(() => old.remove(), long ? 6500 : 2600); return; }
+    const d = document.createElement('div'); d.className = 'toast'; d.textContent = text; $('toasts').appendChild(d); d._t = setTimeout(() => d.remove(), long ? 6500 : 2600); while ($('toasts').children.length > 3) $('toasts').firstChild.remove(); };
 
   // ---------------- static labels ----------------
   UI.applyLang = function () {
@@ -19,10 +20,12 @@
     const dock = [['order', '📦'], ['prices', '🏷️'], ['build', '🛠️'], ['staff', '👥'], ['report', '📊'], ['menu', '⚙️']];
     $('dock').innerHTML = dock.map(([k, e]) => `<button data-k="${k}" class="${UI.modal === k || (k === 'build' && UI.mode === 'build') ? 'on' : ''}"><span>${e}</span>${t(k)}</button>`).join('');
     $('dock').querySelectorAll('button').forEach(b => b.onclick = () => { CM.sfx.click(); UI.open(b.dataset.k); });
-    const sp = t('speed_lbl'); $('speed').innerHTML = ['⏸', '▶', '⏩', '⏭'].map((e, i) => `<button data-s="${i}" title="${sp[i]}">${e}</button>`).join('');
+    const sp = t('speed_lbl'); $('speed').innerHTML = ['⏸', '▶', '⏩', '⏭', '🚀'].map((e, i) => `<button data-s="${i}" title="${sp[i]}">${e}</button>`).join('');
     $('speed').querySelectorAll('button').forEach(b => b.onclick = () => { CM.main.setSpeed(+b.dataset.s); });
     if (UI.modal) UI.open(UI.modal, true); if (UI.fx) UI.showFx(UI.fx);
     if (UI.mode === 'build') palette();
+    $('restock-all').textContent = '🧺 ' + t('restock_all_btn');
+    $('restock-all').onclick = () => { const k = sim().restockAll(); if (k) { CM.sfx.click(); UI.toast(t('fill_from_back', k)); } else { CM.sfx.bad(); UI.toast(t('no_back')); } UI.fxDirty = true; };
   };
 
   // ---------------- HUD ----------------
@@ -39,9 +42,10 @@
     $('speed').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.s === CM.main.speed));
     // side info: queue, today so far, event
     const q = sim().R.queues.map(x => x.line.length).reduce((a, b) => a + b, 0), d = s.today;
-    $('info').innerHTML = `<b>${CM.lang === 'zh' ? '今日' : 'Today'}</b><br>${t('revenue')}: ${money(d.rev)}<br>${t('customers')}: ${d.cust} · ${CM.lang === 'zh' ? '排隊' : 'Queue'} ${q}` +
+    const it = `<b>${CM.lang === 'zh' ? '今日' : 'Today'}</b><br>${t('revenue')}: ${money(d.rev)}<br>${t('customers')}: ${d.cust} · ${CM.lang === 'zh' ? '排隊' : 'Queue'} ${q}` +
       (ev ? `<br><span class="tag">🎪 ${esc(CM.nm(ev))}</span>` : '') + (s.rival.promo ? `<br><span class="tag">🔥 ${esc(t('rival_promo', CM.nm(CM.RIVAL)))}</span>` : '') +
-      `<br><span style="opacity:.7">${t('h_open')}${s.open24 ? ' · 24h' : ''}</span>`;
+      (s.cash < 0 ? `<br><span style="color:#b8402a;font-weight:700">${esc(t('debt_warn'))}</span>` : '') + `<br><span style="opacity:.7">${t('h_open')}${s.open24 ? ' · 24h' : ''}</span>`;
+    if (it !== UI._info) { $('info-t').innerHTML = it; UI._info = it; }
     if (UI.fx && UI.fxDirty) UI.showFx(UI.fx);
     UI.fxDirty = false;
   };
@@ -55,21 +59,24 @@
     else {
       f.slots.forEach((sl, i) => {
         const cap = d.cap, n = sl.items.length;
-        if (sl.pid === 'coffee') { h += `<div class="slot">${icon('coffee')}<div style="flex:1"><b>${esc(CM.pname('coffee'))}</b><br><span style="font-size:12px;opacity:.75">${CM.lang === 'zh' ? '現煮，賣一杯扣成本' : 'Brewed per cup'} · ${money(S().prices.coffee)}</span></div></div>`; return; }
+        if (sl.pid === 'coffee') { const nb = sim().backCount('coffee'); h += `<div class="slot">${icon('coffee')}<div style="flex:1"><b>${esc(CM.pname('coffee'))}</b> · ${money(S().prices.coffee)}<br><span style="font-size:12px;opacity:.75">${esc(t('beans'))}: <b style="color:${nb ? '' : '#b8402a'}">${nb}</b> · ${esc(t('coffee_note'))}</span></div>${nb < 20 ? '<button class="sm" data-go="1">' + t('go_order') + '</button>' : ''}</div>`; return; }
+        const nb = sl.pid ? sim().backCount(sl.pid) : 0;
         h += `<div class="slot">${sl.pid ? icon(sl.pid) : '<span class="pi" style="display:inline-block"></span>'}<div style="flex:1"><b>${sl.pid ? esc(CM.pname(sl.pid)) : t('slot_empty')}</b>` +
           (sl.pid ? `<div style="display:flex;align-items:center;gap:6px;font-size:12px"><div class="bar"><i style="width:${n / cap * 100}%;background:${n === 0 ? '#c8503a' : n < cap / 3 ? '#e8a040' : ''}"></i></div>${n}/${cap}</div><div style="font-size:12px;opacity:.75">${t('back')}: ${sim().backCount(sl.pid)}${sl.cooking ? ' · ' + t('cooking') : ''}</div>` : '') +
           `</div><div style="display:flex;flex-direction:column;gap:3px">` +
-          (sl.pid ? `<button class="sm pri" data-r="${i}" ${sl.cooking || n >= cap ? 'disabled' : ''}>${d.kind === 'hot' ? t('cook') : t('restock')}</button>` : '') + `<button class="sm" data-c="${i}">${t('choose')}</button></div></div>`;
+          (sl.pid ? (nb || n >= cap || sl.cooking ? `<button class="sm pri" data-r="${i}" ${sl.cooking || n >= cap ? 'disabled' : ''}>${d.kind === 'hot' ? t('cook') : t('restock')}</button>` : `<button class="sm" data-go="1">📦 ${t('go_order')}</button>`) : '') + `<button class="sm" data-c="${i}">${t('choose')}</button></div></div>`;
         if (UI.choosing === i) {
           const opts = CM.PORDER.filter(id => P[id].kind === d.kind && P[id].day <= S().day);
-          h += `<div class="chooser">${opts.map(id => `<button data-p="${id}" data-i="${i}">${icon(id)}${esc(CM.pname(id))}<span style="opacity:.6">${t('back')} ${sim().backCount(id)}</span></button>`).join('')}<button data-p="" data-i="${i}">✕ ${t('slot_empty')}</button></div>`;
+          h += `<div class="chooser">${opts.map(id => `<button data-p="${id}" data-i="${i}">${icon(id)}${esc(CM.pname(id))}<span style="opacity:.6">${t('back')} ${sim().backCount(id)}</span></button>`).join('')}<button data-p="" data-i="${i}">✕ ${t('slot_empty')}</button></div><div style="font-size:12px;opacity:.7;margin-top:4px">${esc(t('slot_change_note'))}</div>`;
         }
       });
-      if (f.slots.length > 1 && d.kind !== 'coffee') h += `<div style="margin-top:8px;text-align:right"><button class="pri" id="fx-all">${t('restock_all')}</button></div>`;
+      const anyBack = f.slots.some(sl => sl.pid && sl.pid !== 'coffee' && sim().backCount(sl.pid) && sl.items.length < d.cap && !sl.cooking);
+      if (f.slots.length > 1 && d.kind !== 'coffee') h += `<div style="margin-top:8px;text-align:right"><button class="pri" id="fx-all" ${anyBack ? '' : 'disabled'}>${t('restock_all')}</button></div>`;
     }
     el.innerHTML = h;
     $('fx-x').onclick = () => UI.hideFx();
     el.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { const sl = f.slots[+b.dataset.r]; const k = sim().restockSlot(f, sl); if (k) { CM.sfx.click(); UI.toast(d.kind === 'hot' ? t('cooking') : t('fill_from_back', k)); } else CM.sfx.bad(); UI.showFx(f); });
+    el.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { CM.sfx.click(); UI.open('order'); });
     el.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { UI.choosing = UI.choosing === +b.dataset.c ? null : +b.dataset.c; UI.showFx(f); });
     el.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { sim().setSlot(f, +b.dataset.i, b.dataset.p || null); UI.choosing = null; CM.sfx.click(); UI.showFx(f); });
     const all = $('fx-all'); if (all) all.onclick = () => { let k = 0; for (const sl of f.slots) if (sl.pid) k += sim().restockSlot(f, sl, true); k ? (CM.sfx.click(), UI.toast(t('fill_from_back', k))) : (CM.sfx.bad(), UI.toast(t('no_back'))); UI.showFx(f); };
@@ -80,8 +87,9 @@
   UI.open = function (k, refresh) {
     if (k === 'build') { UI.close(); UI.setMode(UI.mode === 'build' ? null : 'build'); return; }
     if (!refresh && UI.modal === k) return UI.close();
-    UI.setMode(null); UI.modal = k; const el = $('modal'); el.classList.remove('hidden');
+    UI.setMode(null); UI.modal = k; const el = $('modal'); el.classList.remove('hidden'); const st = el.scrollTop;
     ({ order: orderSheet, prices: priceList, staff: staffPanel, report: reportPanel, menu: menuPanel })[k](el);
+    el.scrollTop = refresh ? st : 0;
     UI.applyDock();
   };
   UI.close = () => { $('modal').classList.add('hidden'); UI.modal = null; UI.applyDock(); if (CM.main.afterClose) { const f = CM.main.afterClose; CM.main.afterClose = null; f(); } };
@@ -89,67 +97,93 @@
   const head = (title, extra = '') => `<h2><span>${title}</span><span>${extra}<button class="sm" id="m-x">✕</button></span></h2>`;
   const bindClose = el => { el.querySelector('#m-x').onclick = () => UI.close(); };
 
-  // order sheet: quantities in packs; total and two ways to send it
+  // order sheet: quantities in packs; edits update the row in place (so holding + repeats and the scroll stays put)
   const cart = {};
+  const MAXQ = 999;
   function orderSheet(el) {
-    const s = S(), kinds = [['fridge', '🧊'], ['chill', '🍙'], ['hot', '♨️'], ['frozen', '🍦'], ['shelf', '🛒'], ['rack', '📰']];
-    const kname = { fridge: CM.FIXTURES.fridge, chill: CM.FIXTURES.chiller, hot: CM.FIXTURES.hot, frozen: CM.FIXTURES.freezer, shelf: CM.FIXTURES.shelf, rack: CM.FIXTURES.rack };
+    const s = S(), kinds = [['fridge', '🧊'], ['chill', '🍙'], ['hot', '♨️'], ['coffee', '☕'], ['frozen', '🍦'], ['shelf', '🛒'], ['rack', '📰']];
+    const kname = { fridge: FX.fridge, chill: FX.chiller, hot: FX.hot, coffee: FX.coffee, frozen: FX.freezer, shelf: FX.shelf, rack: FX.rack };
     let rows = '';
     for (const [k, e] of kinds) {
       const ids = CM.PORDER.filter(id => P[id].kind === k && P[id].day <= s.day); if (!ids.length) continue;
-      rows += `<tr class="grp"><td colspan="9">${e} ${esc(CM.nm(kname[k]))}</td></tr>`;
-      for (const id of ids) { const p = P[id], q = cart[id] || 0;
-        rows += `<tr><td>${icon(id)}</td><td>${esc(CM.pname(id))}${sim().carried().has(id) ? '' : ' <span class="tag">' + (CM.lang === 'zh' ? '未上架' : 'not shelved') + '</span>'}</td><td class="n">${sim().backCount(id)}</td><td class="n">${sim().onShelf(id)}</td><td class="n">${sim().inTransit(id) || ''}</td>` +
+      rows += `<tr class="grp"><td colspan="10">${e} ${esc(CM.nm(kname[k]))}</td></tr>`;
+      for (const id of ids) { const p = P[id], q = cart[id] || 0, sold = s.lastSold[id];
+        rows += `<tr data-row="${id}"><td>${icon(id)}</td><td class="nm">${esc(id === 'coffee' ? t('beans') : CM.pname(id))}${sim().carried().has(id) ? '' : ' <span class="tag">' + (CM.lang === 'zh' ? '未上架' : 'not shelved') + '</span>'}<span class="ow"></span></td>` +
+          `<td class="n">${sim().backCount(id)}</td><td class="n">${id === 'coffee' ? '—' : sim().onShelf(id)}</td><td class="n">${sim().inTransit(id)}</td><td class="n">${sold == null ? '—' : sold}</td>` +
           `<td class="n">${p.cost}</td><td class="n">${p.kind === 'hot' ? t('today_eat') : p.life ? t('days_n', p.life) : t('no_exp')}</td>` +
-          `<td><span class="qty"><button class="sm" data-d="${id}" data-v="-1">−</button><b>${q}</b><button class="sm" data-d="${id}" data-v="1">＋</button></span></td><td class="n">${q ? money(q * p.cost) : ''}</td></tr>`; }
+          `<td><span class="qty"><button class="sm" data-d="${id}" data-v="-1">−</button><input type="number" inputmode="numeric" min="0" max="${MAXQ}" step="${p.pack}" data-q="${id}" value="${q}"><button class="sm" data-d="${id}" data-v="1">＋</button></span></td><td class="n sub">${q ? money(q * p.cost) : ''}</td></tr>`; }
     }
-    let tot = 0, n = 0; for (const id in cart) { tot += cart[id] * P[id].cost; n += cart[id]; }
-    const late = s.minute > 22 * 60;
     el.innerHTML = head('📦 ' + t('order'), `<span style="font-size:14px;margin-right:10px">${t('cash')} ${money(s.cash)}</span>`) +
-      `<table><tr><th></th><th></th><th class="n">${t('back')}</th><th class="n">${t('shelf')}</th><th class="n">${t('transit')}</th><th class="n">${t('cost')}</th><th class="n">${t('life')}</th><th>${t('qty')}</th><th class="n">${t('total')}</th></tr>${rows}</table>` +
-      `<div style="display:flex;gap:10px;justify-content:flex-end;align-items:center;margin-top:10px"><b>${t('total')}: ${money(tot)}</b>` +
-      `<button id="o-exp" ${!n || late ? 'disabled' : ''}>${t('express')} ${n ? money(tot * 1.5) : ''}</button><button class="pri" id="o-go" ${!n ? 'disabled' : ''}>${t('place_order')}</button></div>`;
+      `<table><tr><th></th><th></th><th class="n">${t('back')}</th><th class="n">${t('shelf')}</th><th class="n">${t('transit')}</th><th class="n">${t('est_daily')}</th><th class="n">${t('cost')}</th><th class="n">${t('life')}</th><th>${t('qty')}</th><th class="n">${t('total')}</th></tr>${rows}</table>` +
+      `<div style="display:flex;gap:10px;justify-content:flex-end;align-items:center;flex-wrap:wrap;margin-top:10px;position:sticky;bottom:-14px;background:var(--paper);padding:8px 0"><button class="sm" id="o-clr">${t('clear_all')}</button><b id="o-tot"></b><span id="o-short" class="neg" style="font-size:13px"></span>` +
+      `<button id="o-exp"></button><button class="pri" id="o-go"></button></div>`;
     bindClose(el);
-    el.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { const id = b.dataset.d, pk = P[id].pack; cart[id] = Math.max(0, (cart[id] || 0) + pk * +b.dataset.v); if (!cart[id]) delete cart[id]; CM.sfx.click(); const st = el.scrollTop; orderSheet(el); el.scrollTop = st; });
-    const send = ex => { const e = sim().order(Object.assign({}, cart), ex); if (e) { CM.sfx.bad(); UI.toast(t(e)); return; } for (const k in cart) delete cart[k]; CM.sfx.truck(); orderSheet(el); };
+    const foot = () => { let tot = 0, n = 0; for (const id in cart) { tot += cart[id] * P[id].cost; n += cart[id]; }
+      const late = s.minute > 22 * 60, ex = Math.round(tot * 1.5);
+      $('o-tot').textContent = t('total') + ': ' + money(tot);
+      $('o-short').textContent = n && tot > s.cash ? t('short_cash', money(tot - s.cash)) : n && ex > s.cash ? t('short_cash', money(ex - s.cash)) + ' (' + t('express_short') + ')' : '';
+      $('o-exp').textContent = t('express') + (n ? ' ' + money(ex) : ''); $('o-exp').disabled = !n || late || ex > s.cash;
+      $('o-go').textContent = t('place_order'); $('o-go').disabled = !n || tot > s.cash;
+      $('o-clr').disabled = !n; };
+    const row = id => { const tr = el.querySelector(`[data-row="${id}"]`), q = cart[id] || 0, p = P[id];
+      tr.querySelector('input').value = q; tr.querySelector('.sub').textContent = q ? money(q * p.cost) : '';
+      const have = sim().backCount(id) + sim().onShelf(id) + sim().inTransit(id) + q, per = Math.max(s.lastSold[id] || 0, p.pack);
+      tr.querySelector('.ow').innerHTML = q && p.life && p.life <= 2 && have > per * p.life * 1.5 ? ` <span class="tag warn">${t('over_warn')}</span>` : ''; foot(); };
+    const setQ = (id, v) => { const pk = P[id].pack; v = Math.max(0, Math.min(MAXQ, Math.round((+v || 0) / pk) * pk)); if (v) cart[id] = v; else delete cart[id]; row(id); };
+    el.querySelectorAll('[data-d]').forEach(b => { const step = () => setQ(b.dataset.d, (cart[b.dataset.d] || 0) + P[b.dataset.d].pack * +b.dataset.v); let tmr = null;
+      const stop = () => { clearTimeout(tmr); clearInterval(tmr); tmr = null; };
+      b.onpointerdown = e => { e.preventDefault(); step(); CM.sfx.click(); tmr = setTimeout(() => { tmr = setInterval(step, 70); }, 380); };
+      b.onpointerup = b.onpointerleave = b.onpointercancel = stop; b.onclick = e => { if (e.detail === 0) step(); }; }); // keyboard Enter/Space still works
+    el.querySelectorAll('[data-q]').forEach(i => { i.onchange = () => setQ(i.dataset.q, i.value); i.onfocus = () => i.select(); });
+    for (const id in cart) row(id); foot();
+    $('o-clr').onclick = () => { for (const id of Object.keys(cart)) { delete cart[id]; row(id); } };
+    const send = ex => { const e = sim().order(Object.assign({}, cart), ex); if (e) { CM.sfx.bad(); UI.toast(t(e)); return; } for (const k in cart) delete cart[k]; CM.sfx.truck(); const st = el.scrollTop; orderSheet(el); el.scrollTop = st; };
     $('o-go').onclick = () => send(false); $('o-exp').onclick = () => send(true);
   }
 
   function priceList(el) {
     const s = S(), ids = CM.PORDER.filter(id => P[id].day <= s.day);
-    const rows = ids.map(id => { const p = P[id], pr = s.prices[id], mg = Math.round((pr - p.cost) / pr * 100), diff = pr - p.price;
-      return `<tr><td>${icon(id)}</td><td>${esc(CM.pname(id))}</td><td class="n">${p.cost}</td><td class="n">${p.price}</td>` +
-        `<td><span class="qty"><button class="sm" data-p="${id}" data-v="-5">−5</button><button class="sm" data-p="${id}" data-v="-1">−</button><b style="color:${diff > 0 ? '#b8402a' : diff < 0 ? '#2c7a42' : ''}">${pr}</b><button class="sm" data-p="${id}" data-v="1">＋</button><button class="sm" data-p="${id}" data-v="5">+5</button></span></td>` +
+    const rows = ids.map(id => { const p = P[id], pr = s.prices[id], mg = Math.round((pr - p.cost) / pr * 100), diff = pr - p.price, lo = pr <= p.cost + 1 ? 'disabled' : '', hi = pr >= p.price * 2 ? 'disabled' : '';
+      return `<tr><td>${icon(id)}</td><td class="nm">${esc(CM.pname(id))}</td><td class="n">${p.cost}</td><td class="n">${p.price}</td>` +
+        `<td><span class="qty"><button class="sm" data-p="${id}" data-v="-5" ${lo}>−5</button><button class="sm" data-p="${id}" data-v="-1" ${lo}>−</button><b style="color:${diff > 0 ? '#b8402a' : diff < 0 ? '#2c7a42' : ''}">${pr}</b><button class="sm" data-p="${id}" data-v="1" ${hi}>＋</button><button class="sm" data-p="${id}" data-v="5" ${hi}>+5</button></span></td>` +
         `<td class="n">${mg}%</td><td class="n">${s.lastSold[id] || 0}</td></tr>`; }).join('');
     el.innerHTML = head('🏷️ ' + t('prices'), `<button class="sm" id="pr-reset" style="margin-right:8px">${CM.lang === 'zh' ? '全部恢復建議價' : 'Reset all'}</button>`) + `<div style="font-size:13px;opacity:.75;margin-bottom:6px">${t('price_hint')}</div>` +
-      `<table><tr><th></th><th></th><th class="n">${t('cost')}</th><th class="n">${t('sugg')}</th><th>${t('price')}</th><th class="n">${t('margin')}</th><th class="n">${t('sold_y')}</th></tr>${rows}</table>`;
+      `<table><tr><th></th><th></th><th class="n">${t('cost')}</th><th class="n">${t('sugg')}</th><th>${t('price')} (${CM.lang === 'zh' ? '上限 2 倍' : 'max 2×'})</th><th class="n">${t('margin')}</th><th class="n">${t('sold_y')}</th></tr>${rows}</table>`;
     bindClose(el);
     el.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { const id = b.dataset.p, p = P[id]; s.prices[id] = Math.max(p.cost + 1, Math.min(p.price * 2, s.prices[id] + +b.dataset.v)); CM.sfx.click(); const st = el.scrollTop; priceList(el); el.scrollTop = st; });
-    $('pr-reset').onclick = () => { for (const id in P) s.prices[id] = P[id].price; priceList(el); };
+    $('pr-reset').onclick = () => { for (const id in P) s.prices[id] = P[id].price; const st = el.scrollTop; priceList(el); el.scrollTop = st; };
   }
 
   function staffPanel(el) {
     const s = S(), sk = t('skill');
-    const mine = s.staff.map((x, i) => `<tr><td>👤 <b>${esc(x.name)}</b></td><td>${sk[x.skill]} ${'★'.repeat(x.skill + 1)}</td><td><button class="sm" data-sh="${i}">${x.shift === 'day' ? t('shift_day') : t('shift_eve')}</button></td><td class="n">${money(x.wage)}</td><td><button class="sm warn" data-f="${i}">${t('fire')}</button></td></tr>`).join('') || `<tr><td colspan="5" style="opacity:.6">${t('none_yet')}</td></tr>`;
-    const cand = s.candidates.map((x, i) => `<tr><td>👤 <b>${esc(x.name)}</b></td><td>${sk[x.skill]} ${'★'.repeat(x.skill + 1)}</td><td></td><td class="n">${money(x.wage)}</td><td><button class="sm pri" data-h="${i}" ${s.staff.length >= 4 ? 'disabled' : ''}>${t('hire')}</button></td></tr>`).join('');
+    const mine = s.staff.map((x, i) => `<tr><td class="nm">👤 <b>${esc(x.name)}</b></td><td>${sk[x.skill]} ${'★'.repeat(x.skill + 1)}</td><td><button class="sm" data-sh="${i}">${x.shift === 'day' ? t('shift_day') : t('shift_eve')}</button></td><td class="n">${money(x.wage)}</td><td><button class="sm warn" data-f="${i}">${UI.firing === x ? t('fire_confirm') : t('fire')}</button></td></tr>`).join('') || `<tr><td colspan="5" style="opacity:.6">${t('none_yet')}</td></tr>`;
+    const cand = s.candidates.map((x, i) => `<tr><td class="nm">👤 <b>${esc(x.name)}</b></td><td>${sk[x.skill]} ${'★'.repeat(x.skill + 1)}</td><td></td><td class="n">${money(x.wage)}</td><td>${x.hired ? `<button class="sm" disabled>✓ ${t('hired')}</button>` : `<button class="sm pri" data-h="${i}" ${s.staff.length >= 4 || UI.hireLock ? 'disabled' : ''}>${t('hire')}</button>`}</td></tr>`).join('');
     el.innerHTML = head('👥 ' + t('staff')) + `<div style="font-size:13px;opacity:.75;margin-bottom:8px">${t('staff_hint')}</div>` +
       `<h3 style="margin:6px 0">${t('your_staff')}</h3><table><tr><th></th><th>${t('speed')}</th><th></th><th class="n">${t('wage')}</th><th></th></tr>${mine}</table>` +
       `<h3 style="margin:14px 0 6px">${t('candidates')}</h3><table>${cand}</table>`;
     bindClose(el);
-    el.querySelectorAll('[data-h]').forEach(b => b.onclick = () => { sim().hire(s.candidates[+b.dataset.h]); CM.sfx.click(); staffPanel(el); });
-    el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { sim().fire(s.staff[+b.dataset.f]); staffPanel(el); });
+    // a fast double click must not hire the next applicant: rows never move and buttons stay locked for a moment
+    el.querySelectorAll('[data-h]').forEach(b => b.onclick = () => { if (UI.hireLock) return; if (sim().hire(s.candidates[+b.dataset.h])) { CM.sfx.click(); UI.toast(t('hired') + '：' + s.candidates[+b.dataset.h].name); } UI.hireLock = true; setTimeout(() => { UI.hireLock = false; if (UI.modal === 'staff') staffPanel(el); }, 600); staffPanel(el); });
+    el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { const x = s.staff[+b.dataset.f]; if (UI.firing !== x) { UI.firing = x; clearTimeout(UI.fireT); UI.fireT = setTimeout(() => { UI.firing = null; if (UI.modal === 'staff') staffPanel(el); }, 3000); return staffPanel(el); } UI.firing = null; sim().fire(x); CM.sfx.bad(); staffPanel(el); });
     el.querySelectorAll('[data-sh]').forEach(b => b.onclick = () => { const x = s.staff[+b.dataset.sh]; x.shift = x.shift === 'day' ? 'eve' : 'day'; staffPanel(el); });
   }
 
   function chart(hist) {
-    if (!hist.length) return ''; const mx = Math.max(1, ...hist.map(h => Math.abs(h.net)), ...hist.map(h => h.rev));
-    return `<div style="font-size:13px;opacity:.75;margin-top:8px">${t('report_hist')}</div><div class="chart">${hist.slice(-14).map(h => `<div class="${h.net < 0 ? 'neg' : ''}" style="height:${Math.max(2, Math.abs(h.net) / mx * 100)}%" title="${t('day', h.day)}: ${money(h.rev)} / ${money(h.net)}"><span>${h.day}</span></div>`).join('')}</div><div style="height:14px"></div>`;
+    const h = hist.slice(-14); if (!h.length) return '';
+    const top = Math.max(1000, ...h.map(x => x.rev)), lo = Math.min(0, ...h.map(x => x.net)), span = top - lo, H = 110, W = 560, L = 56, bw = Math.min(30, (W - L) / h.length - 6);
+    const y = v => 6 + (top - v) / span * H, bars = h.map((x, i) => { const cx = L + 6 + i * ((W - L) / h.length);
+      return `<rect x="${cx}" y="${y(x.rev)}" width="${bw * 0.6}" height="${y(0) - y(x.rev)}" fill="#7cb88e"><title>${t('day', x.day)} ${t('revenue')} ${money(x.rev)}</title></rect>` +
+        `<rect x="${cx + bw * 0.6}" y="${Math.min(y(0), y(x.net))}" width="${bw * 0.4}" height="${Math.max(1, Math.abs(y(x.net) - y(0)))}" fill="${x.net < 0 ? '#c8503a' : '#2c6a42'}"><title>${t('day', x.day)} ${t('net')} ${money(x.net)}</title></rect>` +
+        `<text x="${cx + bw / 2}" y="${H + 22}" font-size="11" text-anchor="middle" fill="#7a6a50">${x.day}</text>`; }).join('');
+    const ax = v => `<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="#d8c8a0" stroke-dasharray="${v ? '3 3' : ''}"/><text x="${L - 4}" y="${y(v) + 4}" font-size="11" text-anchor="end" fill="#7a6a50">${v ? Math.round(v / 1000) + 'k' : '0'}</text>`;
+    return `<div style="font-size:13px;opacity:.75;margin-top:8px">${t('report_hist')} · <span style="color:#5a9a6a">■</span> ${t('revenue')} <span style="color:#2c6a42">■</span>/<span style="color:#c8503a">■</span> ${t('net')}</div>` +
+      `<svg viewBox="0 0 ${W} ${H + 28}" style="width:100%;max-width:${W}px">${ax(top)}${ax(Math.round(top / 2))}${lo < 0 ? ax(lo) : ''}${ax(0)}${bars}</svg>`;
   }
   function reportPanel(el) {
     const s = S(), h = s.history[s.history.length - 1];
     el.innerHTML = head('📊 ' + t('report')) + (h ? `<div>${t('day', h.day)} · ${t('revenue')} <b>${money(h.rev)}</b> · ${t('net')} <b class="${h.net >= 0 ? 'pos' : 'neg'}">${money(h.net)}</b> · ${t('customers')} ${h.cust}</div>` : `<div style="opacity:.7">${CM.lang === 'zh' ? '第一天打烊後會有報表。' : 'Reports appear after the first closing.'}</div>`) +
       chart(s.history) + `<div style="margin-top:8px">${t('assets')}: <b>${money(CM.assets(s))}</b></div>` +
-      `<h3 style="margin:12px 0 4px">${t('goal')}</h3>` + CM.GOALS.map(g => `<div>${s.goals[g.day] === true ? '✅' : s.goals[g.day] === false ? '❌' : '⬜'} ${esc(CM.nm(g))}</div>`).join('');
+      `<h3 style="margin:12px 0 4px">${t('goal')}</h3>` + CM.GOALS.map(g => `<div>${s.goals[g.day] === true ? '✅' : s.goals[g.day] === false ? '❌' : '⏳'} ${esc(CM.nm(g))}</div>`).join('');
     bindClose(el);
   }
   // end-of-day report (pauses the game until continued)
@@ -158,10 +192,17 @@
     const row = (k, v, neg) => `<tr><td>${t(k)}</td><td class="n ${neg ? 'neg' : ''}">${neg && v ? '−' : ''}${money(v)}</td></tr>`;
     const list = (a, f) => a.length ? a.map(([id, n]) => `<div>${icon(id)} ${esc(CM.pname(id))} × ${n}${f || ''}</div>`).join('') : '<div style="opacity:.6">—</div>';
     const w = CM.WEATHER[r.tmrWeather], ev = r.tmrEvent && CM.EVENTS.find(e => e.id === r.tmrEvent);
-    el.innerHTML = `<h2><span>🌙 ${t('day', r.day)} · ${t('end_day')}</span></h2><div class="rep-grid"><div><table>` + row('revenue', r.rev) + row('cogs', r.cogs, 1) + `<tr><td><b>${t('gross')}</b></td><td class="n"><b>${money(r.gross)}</b></td></tr>` +
+    const fl = r.flow || {}, order = ['sales', 'fees', 'fxsold', 'orders', 'fixtures', 'upgrade', 'rent', 'wages', 'power'];
+    const cf = r.startCash == null ? '' : `<h3 style="margin:10px 0 4px">${t('cash_flow')}</h3><table class="cf"><tr><td>${t('cf_start')}</td><td class="n">${money(r.startCash)}</td></tr>` +
+      order.filter(k => fl[k]).map(k => `<tr><td>${t('f_' + k)}</td><td class="n ${fl[k] < 0 ? 'neg' : 'pos'}">${fl[k] < 0 ? '−' : '+'}${money(Math.abs(fl[k]))}</td></tr>`).join('') +
+      `<tr class="tot"><td>${t('cf_end')}</td><td class="n">${money(r.cash)}</td></tr></table>`;
+    const rs = r.reasons || {}, rkeys = ['soldout', 'notsold', 'pricey', 'wait', 'dirty', 'happy'].filter(k => rs[k]);
+    const repLine = r.repStart == null ? '' : `<div style="margin-top:4px">${t('rep_change', Math.round(r.repStart), Math.round(r.repV))}</div>` +
+      (rkeys.length ? `<div style="font-size:13px;opacity:.85">${t('reasons_title')}: ${rkeys.map(k => `<span class="tag ${k === 'happy' ? '' : 'warn'}">${t('r_' + k)} ×${rs[k]}</span>`).join('')}</div>` : '');
+    el.innerHTML = `<h2><span>🌙 ${t('day', r.day)} · ${t('end_day')}</span></h2>` + (r.bankrupt ? `<div class="neg" style="font-weight:700;margin-bottom:8px">💸 ${esc(t('bankrupt'))}</div>` : r.cash < 0 ? `<div class="neg" style="font-weight:700;margin-bottom:8px">${esc(t('debt_warn'))} (${r.debtDays}/3)</div>` : '') + `<div class="rep-grid"><div><table>` + row('revenue', r.rev) + row('cogs', r.cogs, 1) + `<tr><td><b>${t('gross')}</b></td><td class="n"><b>${money(r.gross)}</b></td></tr>` +
       row('rent', r.rent, 1) + row('wages', r.wages, 1) + row('power', r.power, 1) + row('waste', r.waste, 1) + (r.fees ? row('fees', r.fees) : '') +
       `</table><div style="margin-top:8px">${t('net')}: <span class="net ${r.net >= 0 ? 'pos' : 'neg'}">${money(r.net)}</span></div><div style="margin-top:4px">${t('cash')}: <b>${money(r.cash)}</b></div>` +
-      `<div style="margin-top:4px">${t('customers')}: <b>${r.cust}</b> · ${t('sat')}: <b>${Math.round(r.sat)}</b> · ${t('rep')}: <b>${Math.round(r.repV)}</b></div>` +
+      `<div style="margin-top:4px">${t('customers')}: <b>${r.cust}</b> · ${t('sat')}: <b>${Math.round(r.sat)}</b></div>` + repLine + cf +
       (r.wasteN ? `<div style="margin-top:4px;color:#b8402a">${t('expired', r.wasteN)}</div>` : '') + chart(S().history) +
       `</div><div><b>${t('best')}</b>${list(r.best)}<div style="height:8px"></div><b>${t('missed')}</b>${list(r.missed)}<div style="height:8px"></div><b>${t('worst')}</b>${list(r.complaints, CM.lang === 'zh' ? '（嫌貴）' : ' (too pricey)')}` +
       `<div style="height:10px"></div><b>${t('weather_tmr')}</b>: ${w.icon} ${esc(CM.nm(w))}` + (ev ? `<div>🎪 <b>${t('event_tmr')}</b>: ${esc(CM.nm(ev))}</div>` : '') + (r.rivalSoon ? `<div style="color:#b8402a">⚠️ ${esc(t('rival_open', CM.nm(CM.RIVAL)))}</div>` : '') +
@@ -172,24 +213,24 @@
   UI.finalScreen = function () {
     const s = S(), a = CM.assets(s), grade = a >= 300000 ? 'S' : a >= 220000 ? 'A' : a >= 180000 ? 'B' : a >= 120000 ? 'C' : 'D';
     UI.modal = 'final'; const el = $('modal'); el.classList.remove('hidden');
-    el.innerHTML = `<h2>🏁 ${t('final')}</h2><div style="text-align:center;font-size:20px">${t('assets')}: <b>${money(a)}</b><div style="font-size:72px;font-weight:900;color:#c8902a;text-shadow:0 3px 0 #7a4a24">${grade}</div>${t('grade')}</div>` +
+    el.innerHTML = `<h2>🏁 ${s.debtDays >= 3 ? esc(t('bankrupt')) : t('final')}</h2><div style="text-align:center;font-size:20px">${t('assets')}: <b>${money(a)}</b><div style="font-size:72px;font-weight:900;color:#c8902a;text-shadow:0 3px 0 #7a4a24">${grade}</div>${t('grade')}</div>` +
       chart(s.history) + CM.GOALS.map(g => `<div>${s.goals[g.day] ? '✅' : '❌'} ${esc(CM.nm(g))}</div>`).join('') +
       `<div style="text-align:right;margin-top:12px"><button class="pri" id="f-new">${t('play_again')}</button></div>`;
-    $('f-new').onclick = () => { localStorage.removeItem('cm_save'); location.reload(); };
+    $('f-new').onclick = () => { localStorage.removeItem('cm_save'); CM.main.leaving = true; location.reload(); };
   };
   function menuPanel(el) {
     const s = S(), can24 = s.day >= 10 && !s.open24;
     el.innerHTML = head('⚙️ ' + t('menu')) + `<div style="display:flex;flex-direction:column;gap:9px;max-width:420px">` +
-      `<button id="mn-save">💾 ${t('save')}</button><button id="mn-lang">🌐 ${t('lang')}</button><button id="mn-snd">${CM.sfx.on ? '🔊' : '🔇'} ${CM.lang === 'zh' ? '音效' : 'Sound'}</button>` +
+      `<div style="font-size:12px;opacity:.7">${t('autosave_note')}</div><button id="mn-save">💾 ${t('save')}</button><button id="mn-lang">🌐 ${t('lang')}</button><button id="mn-snd">${CM.sfx.on ? '🔊 ' + t('sound_on') : '🔇 ' + t('sound_off')}</button>` +
       `<button id="mn-24" ${can24 ? '' : 'disabled'}>🌙 ${t('open24')} · ${money(30000)} ${s.open24 ? '✅' : s.day < 10 ? '(' + t('locked_day', 10) + ')' : ''}</button>` +
       `<button id="mn-tut">❓ ${CM.lang === 'zh' ? '教學' : 'Tutorial'}</button><button class="warn" id="mn-title">🏠 ${t('quit_title')}</button></div>`;
     bindClose(el);
     $('mn-save').onclick = () => { CM.sim.save(); UI.toast(t('saved')); };
     $('mn-lang').onclick = () => { CM.lang = CM.lang === 'zh' ? 'en' : 'zh'; localStorage.setItem('cm_lang', CM.lang); UI.applyLang(); };
     $('mn-snd').onclick = () => { CM.sfx.toggle(); menuPanel(el); };
-    $('mn-24').onclick = () => { if (s.cash < 30000) return UI.toast(t('no_money')); s.cash -= 30000; s.open24 = true; menuPanel(el); };
-    $('mn-tut').onclick = () => { UI.close(); s.tutorial = 0; UI.tutorial(); };
-    $('mn-title').onclick = () => { CM.sim.save(); location.reload(); };
+    $('mn-24').onclick = () => { if (s.cash < 30000) return UI.toast(t('no_money')); s.cash -= 30000; sim().addFlow('upgrade', -30000); s.open24 = true; menuPanel(el); };
+    $('mn-tut').onclick = () => { UI.close(); s.tutorial = 0; UI.tutorial(CM.main.speed); };
+    $('mn-title').onclick = () => { CM.sim.save(); CM.main.leaving = true; location.reload(); };
   }
 
   // ---------------- layout mode ----------------
@@ -198,25 +239,36 @@
   };
   function palette() {
     const s = S(), el = $('palette');
-    el.innerHTML = CM.FIX_ORDER.map(k => { const d = FX[k], lock = d.day > s.day; return `<button data-b="${k}" ${lock ? 'disabled' : ''} title="${d.slots ? t('fx_slots', d.slots, d.cap || '∞') : ''} ${d.power ? t('fx_power', d.power) : ''}">${fxIcon(k)}<b>${esc(CM.nm(d))}</b>${lock ? t('locked_day', d.day) : money(d.price)}</button>`; }).join('') + `<div class="hint">${t('build_hint')}</div>`;
-    el.querySelectorAll('[data-b]').forEach(b => b.onclick = () => { CM.sfx.click(); CM.render.ghost = { type: b.dataset.b, rot: 0, x: null, y: null }; CM.render.sel = null; });
+    const gh = CM.render.ghost;
+    el.innerHTML = `<div class="bar2"><span class="hint">${gh ? t('tap_again') + ' · ' : ''}${t('build_hint')}</span>${gh ? `<button class="sm" id="pl-rot">⟳ ${t('rotate')}</button><button class="sm" id="pl-x">✕ ${t('cancel')}</button>` : ''}</div><div class="row">` + CM.FIX_ORDER.map(k => { const d = FX[k], lock = d.day > s.day; return `<button data-b="${k}" ${lock ? 'disabled' : ''} title="${d.slots ? t('fx_slots', d.slots, d.cap || '∞') : ''} ${d.power ? t('fx_power', d.power) : ''}">${fxIcon(k)}<b>${esc(CM.nm(d))}</b>${lock ? t('locked_day', d.day) : money(d.price)}</button>`; }).join('') + '</div>';
+    if (gh) { $('pl-rot').onclick = () => CM.main.rotateGhost(); $('pl-x').onclick = () => { CM.render.ghost = null; palette(); }; }
+    el.querySelectorAll('[data-b]').forEach(b => b.onclick = () => { CM.sfx.click(); CM.render.ghost = { type: b.dataset.b, rot: 0, x: null, y: null }; CM.render.sel = null; palette(); });
   }
+  UI.palette = () => { if (UI.mode === 'build') palette(); };
   UI.buildSel = function (f) { // a placed fixture clicked in layout mode
     CM.render.sel = { f }; const el = $('fxp'); el.classList.remove('hidden'); UI.fx = null;
     el.innerHTML = `<h2><span>${esc(CM.nm(FX[f.type]))}</span><button class="sm" id="b-x">✕</button></h2><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="b-mv">✋ ${t('move')}</button><button id="b-rot">⟳ ${t('rotate')}</button><button class="warn" id="b-sell">💰 ${t('sell')} ${money(FX[f.type].price / 2)}</button></div>`;
     $('b-x').onclick = () => { el.classList.add('hidden'); CM.render.sel = null; };
-    $('b-mv').onclick = () => { CM.render.ghost = { type: f.type, rot: f.rot, x: null, y: null, moving: f }; el.classList.add('hidden'); CM.render.sel = null; };
+    $('b-mv').onclick = () => { CM.render.ghost = { type: f.type, rot: f.rot, x: f.x, y: f.y, moving: f, err: null }; el.classList.add('hidden'); CM.render.sel = null; palette(); };
     $('b-rot').onclick = () => { const e = CM.sim.moveFixture(f, f.x, f.y, 1 - f.rot); if (e) { CM.sfx.bad(); UI.toast(t(e)); } };
     $('b-sell').onclick = () => { const e = CM.sim.sellFixture(f); if (e) { CM.sfx.bad(); UI.toast(t(e)); return; } CM.sfx.sale(); el.classList.add('hidden'); CM.render.sel = null; };
   };
 
   // ---------------- tutorial ----------------
-  UI.tutorial = function () {
+  UI.tutorial = function (prevSpeed) {
     const s = S(), steps = t('tut'), el = $('tut');
+    if (prevSpeed !== undefined) { UI.tutPrev = prevSpeed; CM.main.setSpeed(0); }
     if (s.tutorial >= steps.length) { el.classList.add('hidden'); return; }
     el.classList.remove('hidden');
-    el.innerHTML = `<h2><span>💡 ${s.tutorial + 1}/${steps.length}</span><button class="sm" id="tu-x">✕</button></h2><p>${esc(steps[s.tutorial])}</p><div style="text-align:right"><button class="pri" id="tu-n">${s.tutorial === steps.length - 1 ? t('tut_done') : t('tut_next')}</button></div>`;
-    $('tu-n').onclick = () => { s.tutorial++; UI.tutorial(); if (s.tutorial >= steps.length) CM.main.setSpeed(1); };
-    $('tu-x').onclick = () => { s.tutorial = steps.length; UI.tutorial(); CM.main.setSpeed(1); };
+    el.innerHTML = `<h2><span>💡 ${s.tutorial + 1}/${steps.length}</span><button class="sm" id="tu-x" title="Esc">✕</button></h2><p>${esc(steps[s.tutorial])}</p><div style="text-align:right"><button class="pri" id="tu-n">${s.tutorial === steps.length - 1 ? t('tut_done') : t('tut_next')}</button></div>`;
+    $('tu-n').onclick = () => { s.tutorial++; UI.tutorial(); if (s.tutorial >= steps.length) UI.endTutorial(); };
+    $('tu-x').onclick = () => UI.endTutorial();
   };
+  UI.tutOpen = () => !$('tut').classList.contains('hidden');
+  UI.endTutorial = () => { S().tutorial = t('tut').length; $('tut').classList.add('hidden'); CM.main.setSpeed(UI.tutPrev == null ? 1 : UI.tutPrev); UI.tutPrev = null; };
+
+  // in-page confirm (native dialogs can be blocked or auto-cancelled)
+  UI.confirm = (title, text, ok) => { const el = $('confirm'); el.classList.remove('hidden');
+    el.innerHTML = `<h2><span>${esc(title)}</span></h2><p>${esc(text)}</p><div style="display:flex;gap:8px;justify-content:flex-end"><button id="cf-n">${t('cancel')}</button><button class="warn" id="cf-y">${t('confirm')}</button></div>`;
+    $('cf-n').onclick = () => el.classList.add('hidden'); $('cf-y').onclick = () => { el.classList.add('hidden'); ok(); }; $('cf-n').focus(); };
 })();

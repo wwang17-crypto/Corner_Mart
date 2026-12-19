@@ -10,16 +10,16 @@ window.CM = window.CM || {};
     ['milktea',   '奶茶',     'Milk tea',      'fridge', 15, 30, 0, 12, 1],
     ['cola',      '可樂',     'Cola',          'fridge', 14, 30, 0, 12, 1],
     ['sports',    '運動飲料', 'Sports drink',  'fridge', 15, 30, 0, 12, 3],
-    ['milk',      '鮮奶',     'Fresh milk',    'fridge', 22, 40, 4, 6, 1],
+    ['milk',      '鮮奶',     'Fresh milk',    'fridge', 22, 40, 4, 3, 1],
     ['beer',      '啤酒',     'Beer',          'fridge', 28, 50, 0, 12, 5],
-    ['onigiri',   '飯糰',     'Rice ball',     'chill',  14, 30, 1, 6, 1],
-    ['bento',     '便當',     'Lunch box',     'chill',  45, 85, 1, 6, 1],
-    ['sandwich',  '三明治',   'Sandwich',      'chill',  18, 35, 2, 6, 1],
-    ['salad',     '沙拉',     'Salad',         'chill',  25, 55, 1, 6, 4],
+    ['onigiri',   '飯糰',     'Rice ball',     'chill',  14, 30, 1, 3, 1],
+    ['bento',     '便當',     'Lunch box',     'chill',  45, 85, 1, 3, 1],
+    ['sandwich',  '三明治',   'Sandwich',      'chill',  18, 35, 2, 3, 1],
+    ['salad',     '沙拉',     'Salad',         'chill',  25, 55, 1, 3, 4],
     ['teaegg',    '茶葉蛋',   'Tea egg',       'hot',    5,  13, 0, 10, 1],
     ['bun',       '肉包',     'Meat bun',      'hot',    12, 25, 0, 10, 2],
     ['oden',      '關東煮',   'Oden',          'hot',    20, 45, 0, 10, 6],
-    ['coffee',    '咖啡',     'Coffee',        'coffee', 12, 45, 0, 0, 1],
+    ['coffee',    '咖啡',     'Coffee',        'coffee', 12, 45, 0, 50, 1],   // stock = coffee beans, sold by the cup
     ['icecream',  '冰淇淋',   'Ice cream',     'frozen', 15, 35, 0, 12, 2],
     ['popsicle',  '冰棒',     'Popsicle',      'frozen', 8,  20, 0, 12, 2],
     ['chips',     '洋芋片',   'Potato chips',  'shelf',  18, 35, 0, 12, 1],
@@ -27,11 +27,11 @@ window.CM = window.CM || {};
     ['noodles',   '泡麵',     'Cup noodles',   'shelf',  16, 32, 0, 12, 1],
     ['chocolate', '巧克力',   'Chocolate',     'shelf',  15, 30, 0, 12, 3],
     ['candy',     '水果糖',   'Fruit candy',   'shelf',  8,  18, 0, 12, 1],
-    ['bread',     '麵包',     'Bread',         'shelf',  14, 30, 3, 6, 1],
+    ['bread',     '麵包',     'Bread',         'shelf',  14, 30, 3, 3, 1],
     ['umbrella',  '雨傘',     'Umbrella',      'shelf',  45, 99, 0, 6, 2],
     ['tissues',   '面紙',     'Tissues',       'shelf',  12, 25, 0, 12, 4],
     ['batteries', '電池',     'Batteries',     'shelf',  35, 69, 0, 6, 7],
-    ['newspaper', '報紙',     'Newspaper',     'rack',   7,  15, 1, 6, 1],
+    ['newspaper', '報紙',     'Newspaper',     'rack',   7,  15, 1, 3, 1],
     ['magazine',  '雜誌',     'Magazine',      'rack',   45, 90, 7, 6, 5]];
   CM.PRODUCTS = {}; CM.PORDER = [];
   for (const [id, zh, en, kind, cost, price, life, pack, day] of P) { CM.PRODUCTS[id] = { id, zh, en, kind, cost, price, life, pack, day }; CM.PORDER.push(id); }
@@ -92,7 +92,7 @@ window.CM = window.CM || {};
 
   CM.STAFF_NAMES = { zh: ['小美', '阿傑', '小芸', '阿凱', '佩佩', '小宇', '阿芳', '志明', '春嬌', '小安'], en: ['Mia', 'Jay', 'Yun', 'Kai', 'Pei', 'Yu', 'Fang', 'Ming', 'Joy', 'Ann'] };
   CM.RIVAL = { zh: '星光超商', en: 'StarLite Mart', day: 8 };
-  CM.START = { cash: 60000, rent: 2000, wage: 1100, days: 30, rep: 50 };
+  CM.START = { cash: 60000, rent: 2000, wage: 900, days: 30, rep: 50 };
   CM.GOALS = [ // checked at the end of the day
     { day: 7, zh: '第 7 天結束時現金達 NT$65,000', en: 'Have NT$65,000 cash at the end of day 7', test: s => s.cash >= 65000 },
     { day: 14, zh: '第 14 天結束時口碑達 60', en: 'Reach 60 reputation by the end of day 14', test: s => s.rep >= 60 },
@@ -119,13 +119,25 @@ window.CM = window.CM || {};
       opened: '開門營業！', closing: '打烊時間到，正在結帳…', truck: '貨車到了：{0} 件進倉庫', expired: '{0} 件商品過期報廢', cooked: '{0} 熱好了',
       rival_open: '{0} 在對街開幕了！客人會被分走一些，要用價格和口碑贏回來。', rival_promo: '{0} 今天大促銷，客人變少了', rival_share: '對手分走',
       goal: '目標', goal_ok: '達成目標：{0}', goal_fail: '未達成目標：{0}', final: '30 天經營結束', grade: '評等', assets: '總資產', play_again: '再開一間',
-      tut: ['歡迎來到巷口小舖！你剛頂下這間小店。', '點貨架或冰箱可以補貨；架上沒貨，客人就買不到。', '倉庫的貨要靠「訂貨」，明天早上 6 點到。鮮食會過期，別訂太多。',
-        '客人排隊時，收銀台會自動結帳。地上有垃圾記得點一下清掉。', '每天打烊後會有報表。30 天內把小店經營起來吧！'],
+      tut: ['歡迎來到巷口小舖！你剛頂下這間小店。每天 6:00 開門、24:00 打烊。',
+        '點貨架或冰箱可以「補貨」或「換商品」。每天開門前，夜班會自動把倉庫的貨補上架；營業中賣完了，按右邊「全部補貨」一次補滿。',
+        '倉庫的貨靠「訂貨」：明早 6 點到，急件 2 小時到但貴 50%。鮮食會過期，參考「日銷」別訂太多。咖啡也要訂咖啡豆。',
+        '客人會排隊結帳。隊伍太長就到「擺設」加一台收銀台，再雇店員來顧。地上有垃圾記得點一下清掉。',
+        '打烊後有報表和現金流水。打烊時連續 3 天現金為負就會破產。30 天內把小店經營起來吧！'],
       tut_next: '下一步', tut_done: '開始營業',
-      speed_lbl: ['暫停', '1×', '2×', '4×'], new_confirm: '開新店會覆蓋目前的存檔，確定嗎？', lang_btn: 'EN',
+      speed_lbl: ['暫停', '1×', '2×', '4×', '8×'], new_confirm: '開新店會覆蓋目前的存檔，確定嗎？', lang_btn: 'EN',
       litter: '垃圾', clean: '+1 口碑：清乾淨了', open24: '24 小時營業', h_open: '營業時間 6:00–24:00',
       fx_slots: '{0} 格 × {1} 件', fx_power: '電費 NT${0}/天', buy: '購買',
-      backroom: '倉庫存貨', express_short: '急件', report_hist: '近日營收', loading: '載入中…'
+      backroom: '倉庫存貨', express_short: '急件', report_hist: '近日營收', loading: '載入中…',
+      auto_filled: '夜班已把倉庫的貨補上架 {0} 件。', queue_hint: '排隊快滿了！到「擺設」加一台收銀台，再雇店員顧第二台，客人就不會排到走掉。',
+      restock_all_btn: '全部補貨', go_order: '去訂貨', short_cash: '現金不足（差 {0}）', hired: '已雇用', fire_confirm: '確定解雇？', clear_all: '清除全部',
+      est_daily: '日銷', over_warn: '量偏多，可能過期', coffee_note: '每杯用 1 份咖啡豆，豆子要訂貨', beans: '咖啡豆',
+      cash_flow: '現金流水', cf_start: '開店現金', cf_end: '打烊現金', f_sales: '營業收入', f_orders: '訂貨付款', f_fixtures: '購買家具', f_fxsold: '賣出家具', f_rent: '租金', f_wages: '薪水', f_power: '電費', f_fees: '提款手續費', f_upgrade: '店面升級',
+      rep_change: '口碑 {0} → {1}', reasons_title: '影響口碑的原因', r_soldout: '架上賣完', r_notsold: '店裡沒賣', r_pricey: '嫌太貴', r_wait: '排隊太久', r_dirty: '店裡髒亂', r_happy: '很滿意',
+      debt_warn: '⚠️ 現金是負的！打烊時連續 3 天現金為負就會破產。', bankrupt: '破產了…連續 3 天打烊時現金為負，小店只好收起來。',
+      loaded_note: '已讀取 {0} 的存檔，遊戲暫停中。店裡的客人已離開，他們手上的商品已放回倉庫。',
+      sound_on: '音效：開', sound_off: '音效：關', tap_again: '再點一次同一格就會放下', autosave_note: '每遊戲小時自動存檔', slot_change_note: '換商品時，原本架上的貨會退回倉庫，新商品會從倉庫補上。',
+      new_title: '開新店？', confirm: '確定'
     },
     en: {
       title: 'Corner Mart', subtitle: '巷口小舖 · a nostalgic convenience-store sim', new_game: 'New store', cont: 'Continue', lang: '中文',
@@ -147,14 +159,25 @@ window.CM = window.CM || {};
       opened: "We're open!", closing: 'Closing time, cashing up…', truck: 'Delivery: {0} items into stock', expired: '{0} items expired', cooked: '{0} is ready',
       rival_open: '{0} opened across the street! It will take some customers: win them back with prices and reputation.', rival_promo: '{0} has a big sale today: fewer customers', rival_share: 'Rival takes',
       goal: 'Goal', goal_ok: 'Goal met: {0}', goal_fail: 'Goal missed: {0}', final: '30 days are up', grade: 'Grade', assets: 'Total assets', play_again: 'Open a new store',
-      tut: ['Welcome to Corner Mart! You just took over this little shop.', 'Click a shelf or fridge to restock it: if the shelf is empty, customers can\'t buy.',
-        'Stock comes from Order and arrives at 6:00 the next morning. Fresh food expires, so don\'t overorder.',
-        'The checkout rings customers up by itself. Click litter on the floor to clean it.', 'You get a report after closing every day. Build the shop up in 30 days!'],
+      tut: ['Welcome to Corner Mart! You just took over this little shop. It opens at 6:00 and closes at 24:00.',
+        'Click a shelf or fridge to Restock it or Change the product. Before opening, the night shift puts stock out by itself; when things sell out during the day, press "Restock all" on the right.',
+        'Stock comes from Order: it arrives at 6:00 tomorrow, or in 2 hours by express for 50% more. Fresh food expires, so use the "Per day" column. Coffee needs beans too.',
+        'Customers line up to pay. If the line gets long, add a second checkout in Layout and hire a clerk for it. Click litter on the floor to clean it.',
+        'After closing you get a report with the cash flow. Three closings in a row with negative cash means bankruptcy. Build the shop up in 30 days!'],
       tut_next: 'Next', tut_done: 'Open the shop',
-      speed_lbl: ['Pause', '1×', '2×', '4×'], new_confirm: 'A new store overwrites the current save. Continue?', lang_btn: '中',
+      speed_lbl: ['Pause', '1×', '2×', '4×', '8×'], new_confirm: 'A new store overwrites the current save. Continue?', lang_btn: '中',
       litter: 'Litter', clean: '+1 reputation: all clean', open24: 'Open 24 h', h_open: 'Open 6:00–24:00',
       fx_slots: '{0} slots × {1}', fx_power: 'Power NT${0}/day', buy: 'Buy',
-      backroom: 'Stock room', express_short: 'Express', report_hist: 'Recent sales', loading: 'Loading…'
+      backroom: 'Stock room', express_short: 'Express', report_hist: 'Recent sales', loading: 'Loading…',
+      auto_filled: 'The night shift put {0} items out from stock.', queue_hint: 'The line is almost full! Add a second checkout in Layout and hire a clerk to run it, so customers don\'t walk out.',
+      restock_all_btn: 'Restock all', go_order: 'Order', short_cash: 'Not enough cash ({0} short)', hired: 'Hired', fire_confirm: 'Sure?', clear_all: 'Clear all',
+      est_daily: 'Per day', over_warn: 'a lot: may expire', coffee_note: 'Each cup uses 1 portion of beans: order beans', beans: 'Coffee beans',
+      cash_flow: 'Cash flow', cf_start: 'Cash at opening', cf_end: 'Cash at closing', f_sales: 'Sales', f_orders: 'Orders paid', f_fixtures: 'Furniture bought', f_fxsold: 'Furniture sold', f_rent: 'Rent', f_wages: 'Wages', f_power: 'Electricity', f_fees: 'ATM fees', f_upgrade: 'Store upgrade',
+      rep_change: 'Reputation {0} → {1}', reasons_title: 'What moved reputation', r_soldout: 'Sold out on the shelf', r_notsold: "Not sold here", r_pricey: 'Too pricey', r_wait: 'Waited too long', r_dirty: 'Messy floor', r_happy: 'Very happy',
+      debt_warn: '⚠️ Cash is negative! Three closings in a row below zero and the shop goes bankrupt.', bankrupt: 'Bankrupt… cash was below zero at three closings in a row.',
+      loaded_note: 'Loaded the save from {0}; the game is paused. Customers in the shop left and their items went back to stock.',
+      sound_on: 'Sound: on', sound_off: 'Sound: off', tap_again: 'Tap the same spot again to place it', autosave_note: 'Saves automatically every game hour', slot_change_note: 'Changing a product sends the old goods back to stock and fills the new one from stock.',
+      new_title: 'New store?', confirm: 'OK'
     }};
   CM.lang = (localStorage.getItem('cm_lang') || 'zh');
   CM.t = (k, ...a) => { let s = (CM.T[CM.lang] || CM.T.zh)[k]; if (s === undefined) s = CM.T.zh[k] !== undefined ? CM.T.zh[k] : k; if (typeof s === 'string') a.forEach((v, i) => { s = s.replace('{' + i + '}', v); }); return s; };

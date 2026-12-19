@@ -26,11 +26,15 @@
     R.imgs = imgs;
     resize(); addEventListener('resize', resize);
   };
+  // the visible part of the 1280x720 scene: all of it in landscape, a crop around the shop on tall screens
+  R.view = { x: 0, y: 0, w: VW, h: VH };
   function resize() {
     const dpr = Math.min(2, devicePixelRatio || 1), box = cv.parentElement.getBoundingClientRect();
-    const s = Math.min(box.width / VW, box.height / VH); cv.style.width = VW * s + 'px'; cv.style.height = VH * s + 'px';
-    cv.width = Math.round(VW * s * dpr); cv.height = Math.round(VH * s * dpr); R.scale = s * dpr; R.cssScale = s;
+    R.view = box.width / box.height < 1.1 ? { x: 345, y: 95, w: 790, h: 600 } : { x: 0, y: 0, w: VW, h: VH }; const v = R.view;
+    const s = Math.min(box.width / v.w, box.height / v.h); cv.style.width = v.w * s + 'px'; cv.style.height = v.h * s + 'px';
+    cv.width = Math.round(v.w * s * dpr); cv.height = Math.round(v.h * s * dpr); R.scale = s * dpr; R.cssScale = s;
   }
+  R.resize = () => cv && resize();
   R.iso = (gx, gy) => [R.ox + (gx - gy) * TW / 2, R.oy + (gx + gy) * TH / 2];
   R.grid = (sx, sy) => { const a = (sx - R.ox) / (TW / 2), b = (sy - R.oy) / (TH / 2); return [(a + b) / 2, (b - a) / 2]; };
   const img = n => { const i = imgs[n]; return i && i.complete && i.naturalWidth ? i : null; };
@@ -43,7 +47,7 @@
   R.draw = function (S, sim, now) {
     const W = S.W, H = S.H;
     R.ox = VW / 2 - (W - H) * TW / 4 + 40; R.oy = VH / 2 - (W + H) * TH / 4 + 70;
-    g.setTransform(R.scale, 0, 0, R.scale, 0, 0);
+    g.setTransform(R.scale, 0, 0, R.scale, -R.view.x * R.scale, -R.view.y * R.scale);
     // backdrop: night street outside
     const hour = S.minute / 60, dark = nightness(hour);
     const bg = g.createLinearGradient(0, 0, 0, VH); bg.addColorStop(0, mix('#f3d9a8', '#1c2340', dark)); bg.addColorStop(1, mix('#d9b98a', '#151a2c', dark));
@@ -63,11 +67,15 @@
     list.sort((a, b) => a.d - b.d);
     for (const it of list) { if (it.f) fixture(it.f, S, sim); else if (it.c) person(it.c, 'cust_' + it.c.type, now); else if (it.a) person(it.a, it.a.s.look ? 'npc_staff' : 'npc_staff', now); else person(Object.assign({ back: false, dir: 1 }, it.owner), 'npc_owner', now, true); }
     // bubbles on top
-    for (const c of sim.R.cust) if (c.bubble) bubble(c);
+    // speech bubbles: lift any that would overlap one already placed
+    const placed = [];
+    for (const c of sim.R.cust.filter(c => c.bubble).sort((a, b) => (b.x + b.y) - (a.x + a.y))) { const [x, y] = R.iso(c.x, c.y); g.font = '15px system-ui'; const w = g.measureText(c.bubble.text).width + 18; let by = y - 110;
+      for (let k = 0; k < 6; k++) { const hit = placed.find(r => Math.abs(r.x - x) < (r.w + w) / 2 && Math.abs(r.y - by) < 27); if (!hit) break; by = hit.y - 28; }
+      placed.push({ x, y: by, w }); bubble(c, by); }
     if (R.ghost) ghost(S, sim);
     // floats
     R.floats = R.floats.filter(f => (f.t -= 1 / 60) > 0);
-    for (const f of R.floats) { const [x, y] = R.iso(f.x, f.y); g.globalAlpha = Math.min(1, f.t * 2); g.font = 'bold 18px system-ui'; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = '#3a2410'; g.strokeText(f.text, x, y - 80 - (1.4 - f.t) * 40); g.fillStyle = f.col || '#ffe27a'; g.fillText(f.text, x, y - 80 - (1.4 - f.t) * 40); g.globalAlpha = 1; }
+    for (const f of R.floats) { const [x, y] = R.iso(f.x, f.y); g.globalAlpha = Math.min(1, f.t * 2); g.font = 'bold 18px system-ui'; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = '#3a2410'; const fy = y - 80 - (f.lift || 0) - (1.4 - f.t) * 40; g.strokeText(f.text, x, fy); g.fillStyle = f.col || '#ffe27a'; g.fillText(f.text, x, fy); g.globalAlpha = 1; }
     // evening / night tint over the store (the shop's own lights keep it readable)
     if (dark > 0.02) { g.fillStyle = `rgba(30,40,90,${dark * 0.28})`; g.fillRect(0, 0, VW, VH); }
   };
@@ -155,12 +163,12 @@
     const flip = back ? (a.dir || 0) < 0 : (a.dir || 0) > 0; if (flip) g.scale(-1, 1);
     g.drawImage(i, -w / 2, -H, w, H); g.restore();
   }
-  function bubble(c) {
-    const [x, y] = R.iso(c.x, c.y), b = c.bubble; g.font = '14px system-ui'; const tw = g.measureText(b.text).width + 16, bx = x - tw / 2, by = y - 108;
+  function bubble(c, by) {
+    const [x, y] = R.iso(c.x, c.y), b = c.bubble; g.font = '15px system-ui'; const tw = g.measureText(b.text).width + 18, bx = x - tw / 2;
     g.globalAlpha = Math.min(1, b.t * 2); g.fillStyle = b.kind === 'happy' ? '#fffbe8' : b.kind === 'angry' ? '#ffe3dc' : '#eef3ff';
     g.strokeStyle = b.kind === 'happy' ? '#c9a640' : b.kind === 'angry' ? '#d0583c' : '#7a8ab8'; g.lineWidth = 2;
-    rr(bx, by, tw, 24, 9); g.fill(); g.stroke(); g.beginPath(); g.moveTo(x - 5, by + 24); g.lineTo(x, by + 31); g.lineTo(x + 5, by + 24); g.fill();
-    g.fillStyle = '#3a2a1a'; g.textAlign = 'center'; g.fillText(b.text, x, by + 17); g.globalAlpha = 1;
+    rr(bx, by, tw, 25, 9); g.fill(); g.stroke(); if (by > y - 112) { g.beginPath(); g.moveTo(x - 5, by + 25); g.lineTo(x, by + 32); g.lineTo(x + 5, by + 25); g.fill(); }
+    g.fillStyle = '#3a2a1a'; g.textAlign = 'center'; g.fillText(b.text, x, by + 18); g.globalAlpha = 1;
   }
   function rr(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
   function litter(l) {
@@ -185,5 +193,5 @@
     for (const f of fs) { const b = box(f); if (sx >= b.x + b.w * 0.1 && sx <= b.x + b.w * 0.9 && sy >= b.y + b.h * 0.1 && sy <= b.y + b.h) return { f }; }
     return null;
   };
-  R.toLogical = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / R.cssScale, (e.clientY - r.top) / R.cssScale]; };
+  R.toLogical = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / R.cssScale + R.view.x, (e.clientY - r.top) / R.cssScale + R.view.y]; };
 })();
