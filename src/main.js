@@ -13,7 +13,7 @@
     $('title').classList.add('hidden'); ['hud', 'dock', 'info'].forEach(id => $(id).classList.remove('hidden'));
     M.started = true; UI.applyLang(); CM.sfx.resume(); fit(); history.pushState({ cm: 1 }, '');
     if (sim.S.report) { M.speed = 1; UI.dayReport(sim.S.report); return; }
-    if (sim.S.tutorial < t('tut').length) { UI.tutorial(1); }
+    if (sim.S.tutorial < t('tut').length) { UI.tutorial(load ? 1 : 'new'); }
     else if (load) { M.speed = 0; M.prevSpeed = 1; UI.toast(t('loaded_note', t('day', sim.S.day) + ' ' + clock()), true); } // a reload resumes paused
     else M.setSpeed(1);
     if (document.body.classList.contains('portrait') && !sessionStorage.getItem('cm_rot')) {
@@ -33,11 +33,13 @@
       if (M.effSpeed() > 0) { let m = dt * MIN_PER_SEC * SPEEDS[M.speed]; while (m > 0) { const s = Math.min(1, m); sim.tick(s); m -= s; }
         sim.R.thoughts = sim.R.thoughts.filter(x => (x.t -= dt) > 0); } // bubbles last a real-time moment at any speed, and hold still while paused
       events();
+      // the closing report comes back whenever nothing else is open (after a look at ordering or staff from the report, or if it was ever lost)
+      if (sim.R.ended && sim.S.report && !UI.modal && !UI.mode && !R.ghost && $('confirm').classList.contains('hidden')) UI.dayReport(sim.S.report);
       R.draw(sim.S, sim, now); UI.hud();
     }
     M.frames = (M.frames || 0) + 1; M.useTimer ? setTimeout(() => frame(performance.now()), 16) : requestAnimationFrame(frame);
   }
-  UI.modalBlocks = () => !!UI.modal || !$('confirm').classList.contains('hidden');
+  UI.modalBlocks = () => !!UI.modal || !$('confirm').classList.contains('hidden') || UI.tutOpen(); // the tutorial card pauses too
   function events() {
     const ev = sim.R.events.splice(0);
     for (const e of ev) {
@@ -97,8 +99,8 @@
         else if (R.ghost) { R.ghost = null; UI.palette(); } else if (UI.modal && !UI.modalFixed()) UI.close(); else if (UI.mode) UI.setMode(null); else UI.hideFx();
       }
       else if (e.code === 'KeyR' && R.ghost) M.rotateGhost();
-      else if (e.code === 'Space' && !/BUTTON/.test(document.activeElement && document.activeElement.tagName)) { e.preventDefault(); M.speed = M.speed ? 0 : (M.prevSpeed || 1); }
-      else if (/^Digit[1-4]$/.test(e.code)) M.setSpeed(+e.code.slice(5));
+      else if (e.code === 'Space' && !/BUTTON/.test(document.activeElement && document.activeElement.tagName)) { e.preventDefault(); M.speed = M.speed ? 0 : (M.prevSpeed || 1); if (M.speed) UI.check('open'); }
+      else if (/^Digit[1-4]$/.test(e.code)) { M.setSpeed(+e.code.slice(5)); UI.check('open'); }
     });
   }
 

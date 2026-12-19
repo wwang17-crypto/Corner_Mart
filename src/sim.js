@@ -37,7 +37,7 @@
     for (const p of carried()) S.seen[p] = 1;
     // opening stock: some cases in the stock room, shelves filled from it
     const start = { water: 24, greentea: 24, cola: 24, onigiri: 12, bento: 6, sandwich: 6, chips: 12, noodles: 12, bread: 6, cookies: 12, candy: 12, teaegg: 20, newspaper: 6, coffee: 50 };
-    for (const id in start) addBack(id, start[id], 1);
+    for (const id in start) addBack(id, S.easy ? Math.ceil(start[id] * 1.6 / P[id].pack) * P[id].pack : start[id], 1); // easy: a fuller stock room on day 1
     openingFill();
     S.candidates = rollCandidates(); S.today.startCash = S.cash;
     resetRuntime(); emit('toast', { text: CM.t('opened') });
@@ -103,25 +103,37 @@
     if (!s.picks || !s.picks.length) { const left = Object.keys(CM.SKILLS).filter(k => !s.skills.includes(k)); s.picks = []; while (s.picks.length < 3 && left.length) s.picks.push(left.splice((rnd() * left.length) | 0, 1)[0]); }
     return s.picks.length ? s.picks : null;
   }
+  // one free re-roll of the three choices per level (so a wanted skill such as quick checkout can still turn up)
+  function reroll(s) { if (!s.pend || s.rrLvl === s.lvl) return false; const old = s.picks || []; const left = Object.keys(CM.SKILLS).filter(k => !s.skills.includes(k) && !old.includes(k));
+    s.picks = []; while (s.picks.length < 3 && left.length) s.picks.push(left.splice((rnd() * left.length) | 0, 1)[0]);
+    const back = old.slice(); while (s.picks.length < 3 && back.length) s.picks.push(back.shift()); s.rrLvl = s.lvl; return true; }
   function learn(s, k) { if (!s.pend || !(s.picks || []).includes(k)) return false; s.skills.push(k); s.pend--; s.picks = null; emit('toast', { text: CM.t('learned', s.name, CM.nm(CM.SKILLS[k])) }); return true; }
   const trainCost = s => 1200 + 600 * (s.lvl - 1);
   function train(s, stat) {
     if (s.lvl >= 5 || s.trainDay || !['sta', 'spd', 'frd'].includes(stat)) return 'train_max'; const c = trainCost(s); if (S.cash < c) return 'no_money';
-    S.cash -= c; flow('training', -c); s[stat] = Math.min(5, s[stat] + 1); s.trainDay = S.day + 1; s.xp = 0; levelUp(s); return null;
+    S.cash -= c; flow('training', -c); s.trainDay = S.day + 1; s.trainStat = stat; return null; // the course is tomorrow; the stat and level come when it is over
   }
+  // daily wage after a course on this stat: the level adds 8%, the stat point adds 45 before that
+  const wageAfterTrain = (s, stat) => wageOf(Object.assign({}, s, { [stat]: Math.min(5, s[stat] + 1), lvl: s.lvl + 1 }));
   // who is in the shop now (off, or away training, means not here)
   const present = s => s.shift !== 'off' && s.trainDay !== S.day && onShift(s);
   const onShift = s => { const h = (S.minute / 60) % 24; return s.shift === 'day' ? h >= 6 && h < 15 : s.shift === 'eve' ? !(h >= 6 && h < 15) : false; };
   const skillOn = k => R.staffA.find(a => has(a.s, k));
-  // stars per shift for the staff screen: till / restock / service, 1-5
+  // per shift for the staff screen, in plain numbers: who works, checkout speed vs the owner alone, restocking hands, friendliness
   function coverage(shift) {
     const crew = S.staff.filter(s => s.shift === shift && s.trainDay !== S.day + (R.ended ? 1 : 0)), tills = S.fixtures.filter(f => f.type === 'counter').length;
     const byTill = crew.slice().sort((a, b) => payScore(b, shift) - payScore(a, shift)), cashiers = byTill.slice(0, Math.max(0, tills - 1)), floor = crew.filter(s => !cashiers.includes(s));
     let till = 1 + cashiers.reduce((a, s) => a + payScore(s, shift), 0) + (floor.length && tills ? 0.3 : 0);
     let stock = floor.reduce((a, s) => a + spdMul(s, shift) * (has(s, 'autostock') ? 2 : 1), 0) + cashiers.filter(s => has(s, 'autostock')).length * 0.5;
     const serve = crew.length ? crew.reduce((a, s) => a + s.frd + (has(s, 'greeter') ? 1 : 0) + (s.trait === 'kind' ? 1 : 0), 0) / crew.length : 2;
-    return { till: clamp(Math.round(till * 1.6), 1, 5), stock: clamp(Math.round(1 + stock * 1.5), 1, 5), serve: clamp(Math.round(serve), 1, 5), n: crew.length };
+    // checkout throughput relative to the owner alone at one till (same per-item times as the clock uses)
+    const helper = floor.length ? floor.reduce((b, s) => !b || payScore(s, shift) > payScore(b, shift) ? s : b, null) : null;
+    let thr = 1 / (helper ? 0.5 / (has(helper, 'fastpay') ? 1.3 : 1) : ownerPer()); for (const s of cashiers) thr += payScore(s, shift) / 0.55;
+    return { till: clamp(Math.round(till * 1.6), 1, 5), stock: clamp(Math.round(1 + stock * 1.5), 1, 5), serve: clamp(Math.round(serve), 1, 5), n: crew.length,
+      names: crew.map(s => s.name), tillPct: Math.round(thr * 0.7 * 100), helper: helper ? helper.name : null, cashiers: cashiers.map(s => s.name), tills,
+      floor: floor.map(s => s.name), stockPct: Math.round(floor.reduce((a, s) => a + spdMul(s, shift) * (has(s, 'autostock') ? 2 : 1), 0) * 100), frd: crew.length ? Math.round(serve * 10) / 10 : null };
   }
+  const ownerPer = () => S.easy ? 0.5 : 0.7; // the owner alone at the till, minutes per item (a bit quicker on easy)
   const payScore = (s, shift) => spdMul(s, shift) * (has(s, 'fastpay') ? 1.2 : 1) * ((TR[s.trait] || {}).pay || 1);
 
   function resetRuntime() { R.cust = []; R.staffA = []; R.thoughts = []; R.spawnAcc = 0; R.closing = false; R.ended = !!S.report; R.report = S.report || null; R.layoutVer++; rebuildGrid(); }
@@ -201,13 +213,30 @@
     emit('toast', { text: express ? CM.t('express_ok') : CM.t('ordered', n, cost.toLocaleString()) }); return null;
   }
   const abs = () => S.day * 1440 + S.minute;
-  // a rough "per day" figure for ordering: yesterday's sales plus what people wanted and didn't get; a typical day before there is any history
+  // a "per day" figure for ordering: the average of the last (up to) 3 closed days' sales, plus yesterday's unmet wants capped at half of that
+  // (one empty shelf makes the same customer "miss" it many times, so the raw count runs away); a typical day before there is any history
+  const dflt = pid => pid === 'coffee' ? 40 : FRESH(pid) ? 12 : 10;
+  const recentSold = pid => S.history.slice(-3).map(x => (x.sold || {})[pid] || 0);
   function perDay(pid) {
-    const p = P[pid], y = ((S.lastSold || {})[pid] || 0) + ((S.lastMissed || {})[pid] || 0);
-    if (p.fest) return festSuggest(p.fest, Math.max(S.day, p.fest.day - 2)) || 0;
-    if (S.history.length) return Math.max(y, Math.ceil(((S.today.sold[pid] || 0) + (S.today.missed[pid] || 0)) * 1.1));
-    return pid === 'coffee' ? 40 : FRESH(pid) ? 12 : 10;
+    const p = P[pid]; if (p.fest) return festSuggest(p.fest, Math.max(S.day, p.fest.day - 2)) || 0;
+    const r = recentSold(pid); if (!r.length) return dflt(pid);
+    const avg = r.reduce((a, b) => a + b, 0) / r.length, miss = (S.lastMissed || {})[pid] || 0;
+    if (!avg && !miss && (S.newItem[pid] || 0) >= S.day - 2) return dflt(pid); // just put on a shelf: no record yet
+    return Math.ceil(avg + Math.min(miss, avg * 0.5 + 2));
   }
+  // order target for "fill to target": fresh food at most a day's sales (best recent day, +2 if it sold out), the rest 1.5 days (the truck comes every morning)
+  function target(pid) {
+    const p = P[pid]; if (p.fest) return festSuggest(p.fest, S.day + 1);
+    if (FRESH(pid)) { const r = recentSold(pid); if (!r.length) return dflt(pid); return Math.max(...r) + (((S.lastMissed || {})[pid] || 0) > 0 ? 2 : 0); }
+    return Math.ceil(perDay(pid) * 1.5);
+  }
+  // how many to order: round to whole cases (to the nearest case, so 10 short of 50 beans is no case), but at least one case when really short
+  function suggestQty(pid, have) { const p = P[pid], need = target(pid) - have; if (need <= 0) return 0;
+    let q = Math.round(need / p.pack) * p.pack; if (!q && have < perDay(pid) * 0.5) q = p.pack; return q; }
+  // a day's ordering budget for the button: 1.5 × the recent average gross profit (or NT$6,000 before the first closing)
+  const orderBudget = () => { const h = S.history.slice(-3); return Math.round(1.5 * (h.length ? Math.max(2000, h.reduce((a, x) => a + (x.gross != null ? x.gross : x.rev * 0.4), 0) / h.length) : 4000)); };
+  // sold on the last closed day (during the closing report that is the day before today's)
+  const yestSold = pid => { const h = S.history, y = h[h.length - (R.ended ? 2 : 1)]; return y ? ((y.sold || {})[pid] || 0) : null; };
 
   // ---------------- festivals ----------------
   const festOn = (f, day) => day - f.day; // days relative to the festival
@@ -255,6 +284,7 @@
     d *= Math.pow(clamp(p.price / pr, 0.5, 2), 1.4); // cheaper = more attractive
     if (S.newItem && S.newItem[pid] >= S.day - 2) d *= 1.25;   // people try what's new
     if (FRESH(pid) && keeperOn() && expiringOnShelf(pid)) d *= 1.6; // marked-down fresh food
+    if (promoOn(pid)) d *= 1.3; // on the flyer
     return (p.fest || p.day <= S.day) ? d : 0;
   }
   function spawn() {
@@ -270,6 +300,7 @@
     // staff on the floor: a warm welcome and friendly clerks lift the mood
     const g = skillOn('greeter'), kind = R.staffA.find(a => a.s.trait === 'kind'); if (g) { c.sat += 7; stOf(g.s).greet++; } if (kind) c.sat += Math.min(TR.kind.sat, 15 - (g ? 7 : 0));
     if (skillOn('fastpay')) c.patience *= 1.3;
+    if (S.easy) c.patience *= 1.5;
     c.path = [[S.W, S.H - 2], door()]; c.then = () => { c.state = 'shop'; nextWant(c); };
     R.cust.push(c); S.today.cust++; emit('door', {});
   }
@@ -412,7 +443,7 @@
       const b = CM.band(S.minute / 60), ev = S.event && CM.EVENTS.find(e => e.id === S.event), w = CM.WEATHER[S.weather];
       const variety = 0.55 + 0.45 * Math.min(1, carried().size / 16), atm = S.fixtures.some(f => f.type === 'atm') ? 1.1 : 1;
       const owl = (b === 5 && S.minute >= 1200 || b === 6) && skillOn('owl');
-      let rate = CM.TRAFFIC[b] / 60 * (0.45 + S.rep / 100) * w.traffic * (ev && !ev.who ? ev.mul : 1) * (1 - rivalShare()) * variety * atm * (S.easy ? 1.12 : 1);
+      let rate = CM.TRAFFIC[b] / 60 * (0.45 + S.rep / 100) * w.traffic * (ev && !ev.who ? ev.mul : 1) * (1 - rivalShare()) * variety * atm * (S.easy ? 1.12 : 1) * (promoOn() ? 1.05 : 1);
       if (owl) { stOf(owl.s).owl += rate * 0.15 * dtMin; rate *= 1.15; }
       R.spawnAcc += rate * dtMin; while (R.spawnAcc >= 1) { R.spawnAcc -= 1; spawn(); }
     } else if (!R.closing) { R.closing = true; emit('toast', { text: CM.t('closing') }); }
@@ -425,19 +456,33 @@
         const qi = R.queues.indexOf(c.q);
         if (c.q && c.q.line[0] === c && !c.path.length && staffAtCounter(qi)) {
           const a = qi > 0 ? R.staffA.find(x => x.till === qi) : null, helper = qi === 0 && R.staffA.find(x => x.till < 0);
-          const per = a ? 0.55 / payScore(a.s) : helper ? 0.5 / (has(helper.s, 'fastpay') ? 1.3 : 1) : 0.7; // a clerk on the floor bags for the owner
+          const per = a ? 0.55 / payScore(a.s) : helper ? 0.5 / (has(helper.s, 'fastpay') ? 1.3 : 1) : ownerPer(); // a clerk on the floor bags for the owner
           c.payT += dtMin; if (c.payT >= 0.6 + per * c.basket.length) pay(c, a);
         } else if (c.wait > c.patience * (c.q && c.q.line[0] === c ? 2 : 1)) { dbg('patience'); reason('wait'); cmp('wait:'); c.sat -= 25; say(c, 'wait'); for (const b of c.basket) lost(b.pid, 1); S.today.walk = (S.today.walk || 0) + 1; leave(c, true); }
         continue;
       }
       step(c, dtMin);
     }
-    if (!S.today.queueHint && S.day >= 2 && S.day - (S.queueHintDay || -9) >= 3 && R.queues.length === 1 && R.queues[0].line.length >= R.queues[0].spots.length - 1) { S.today.queueHint = true; S.queueHintDay = S.day; emit('toast', { text: CM.t('queue_hint'), long: true }); }
+    if (!S.today.queueHint && (S.day >= 2 || S.minute >= 480) && S.day - (S.queueHintDay || -9) >= 3 && R.queues.length === 1 && R.queues[0].line.length >= R.queues[0].spots.length - 1) { S.today.queueHint = true; S.queueHintDay = S.day; emit('toast', { text: CM.t(S.cash >= FX.counter.price + 3000 ? 'queue_hint' : 'queue_hint2'), long: true }); }
     R.cust = R.cust.filter(c => !c.gone);
     for (const a of R.staffA) { a.t += dtMin; step(a, dtMin); staffTick(a, dtMin); }
+    // closing: nobody new comes in; anyone still inside 30 game minutes after closing time (stuck in a corner, or waiting on an unstaffed till) is let out
+    if (R.closing && S.minute >= close + 30 && R.cust.length) { for (const c of R.cust) { for (const b of c.basket || []) { if (b.pid !== 'coffee') addBackExp(b.pid, b.exp); else addBack('coffee', 1, S.day); } c.basket = []; c.gone = true; } R.cust = []; }
     if (R.closing && !R.cust.length && S.minute >= close) endDay();
   }
-  function rivalShare() { if (!S.rival.open) return 0; const pi = priceIndex(); return clamp(0.2 + (pi - 1) * 0.9 - (S.rep - 50) / 150 + (S.rival.promo ? 0.15 : 0), 0.04, 0.5); }
+  function rivalShare() { if (!S.rival.open) return 0; const pi = priceIndex(); return clamp(0.2 + (pi - 1) * 0.9 - (S.rep - 50) / 150 + (S.rival.promo ? 0.15 : 0) - (S.promo && S.promo.day === S.day ? 0.05 : 0), 0.04, 0.5); }
+  // one-day sale: 20% off one product, NT$500 for flyers; draws a few more people in and that product sells more
+  const PROMO_COST = 500;
+  function promo(pid) { if (S.promo || R.ended || S.clear[pid]) return 'promo_busy'; if (S.cash < PROMO_COST) return 'no_money'; S.cash -= PROMO_COST; flow('promo', -PROMO_COST);
+    S.promo = { pid, day: S.day, old: S.prices[pid] }; S.prices[pid] = Math.max(P[pid].cost + 1, Math.round(P[pid].price * 0.8)); emit('toast', { text: CM.t('promo_on', CM.pname(pid), S.prices[pid]) }); return null; }
+  const promoOn = pid => S.promo && S.promo.day === S.day && (!pid || S.promo.pid === pid);
+  // scouting the rival (NT$300): their prices against yours, today's share, whether they run a sale tomorrow, and where you are dearer
+  const SCOUT_COST = 300;
+  function scout() { if (!S.rival.open) return { err: 'scout_closed' }; if (S.cash < SCOUT_COST) return { err: 'no_money' }; S.cash -= SCOUT_COST; flow('scout', -SCOUT_COST);
+    const dear = [...carried()].filter(p => S.prices[p] > P[p].price * 1.1).sort((a, b) => S.prices[b] / P[b].price - S.prices[a] / P[a].price).slice(0, 4);
+    return { share: rivalShare(), mine: priceIndex(), theirs: S.rival.promo ? 0.9 : 1, promoTmr: !!S.rival.promoTmr, dear }; }
+  // decoration: floor and wall colour schemes (looks only), NT$1,500 to repaint
+  function setTheme(i) { if ((S.theme || 0) === i) return null; if (S.cash < 1500) return 'no_money'; S.cash -= 1500; flow('upgrade', -1500); S.theme = i; return null; }
   function priceIndex() { const c = [...carried()].filter(p => !S.clear[p]); if (!c.length) return 1; let s = 0; for (const p of c) s += S.prices[p] / P[p].price; return s / c.length; }
 
   // ---------------- end of day ----------------
@@ -452,22 +497,23 @@
     for (const pid in S.back) { const keep = []; for (const e of S.back[pid]) { if (exp(e)) exps[pid] = (exps[pid] || 0) + 1; else keep.push(e); } S.back[pid] = keep; }
     for (const pid in exps) bin(pid, exps[pid]);
     if (d.broke) { waste.n += d.broke; waste.cost += d.brokeV || 0; }
-    // staff: tiredness, warm-welcome reputation, training done
+    // staff: tiredness, warm-welcome reputation, training done (half pay on a course day; the wage rise starts tomorrow)
+    const half = new Map();
     for (const s of S.staff) {
       const worked = s.shift !== 'off' && s.trainDay !== S.day, st = stOf(s);
       st.energy0 = s.energy; const drain = worked ? (30 - s.sta * 4) * (has(s, 'owl') && s.shift === 'eve' ? 0.4 : 1) : 0;
       s.energy = clamp(Math.round(s.energy - drain + (worked ? 10 : 45)), 0, 100); st.energy = s.energy; st.worked = worked;
       if (worked && has(s, 'greeter')) S.rep = clamp(S.rep + 2, 0, 100);
-      if (s.trainDay === S.day) { s.trainDay = null; st.trained = true; }
+      if (s.trainDay === S.day) { half.set(s, round10(s.wage / 2)); s.trainDay = null; const k = s.trainStat || 'spd'; s[k] = Math.min(5, s[k] + 1); st.trained = k; s.trainStat = null; if (s.lvl < 5) levelUp(s); }
     }
-    const wages = S.staff.reduce((a, s) => a + s.wage, 0), power = S.fixtures.reduce((a, f) => a + FX[f.type].power, 0) + (S.open24 ? 600 : 0), rent = S.easy ? CM.START.easyRent : CM.START.rent;
+    const wages = S.staff.reduce((a, s) => a + (half.has(s) ? half.get(s) : s.wage), 0), power = S.fixtures.reduce((a, f) => a + FX[f.type].power, 0) + (S.open24 ? 600 : 0), rent = S.easy ? CM.START.easyRent : CM.START.rent;
     S.cash -= wages + power + rent; flow('rent', -rent); flow('wages', -wages); flow('power', -power);
     S.debtDays = S.cash < 0 ? (S.debtDays || 0) + 1 : 0;
-    const clr = (d.flow.clearance || 0), training = -(d.flow.training || 0);
-    const gross = d.rev - d.cogs, net = gross - wages - power - rent - waste.cost + d.fees - training;
+    const clr = (d.flow.clearance || 0), training = -(d.flow.training || 0), mkt = -((d.flow.promo || 0) + (d.flow.scout || 0)); // flyers and scouting
+    const gross = d.rev - d.cogs, net = gross - wages - power - rent - waste.cost + d.fees - training - mkt;
     const soldN = Object.values(d.sold).reduce((a, b) => a + b, 0);
     const rep = {
-      day: S.day, rev: d.rev, cogs: d.cogs, gross, wages, power, rent, waste: waste.cost, wasteN: waste.n, fees: d.fees, training, net, cust: d.cust, sat: d.cust ? d.satSum / d.cust : 0,
+      day: S.day, rev: d.rev, cogs: d.cogs, gross, wages, power, rent, waste: waste.cost, wasteN: waste.n, fees: d.fees, training, mkt, net, cust: d.cust, sat: d.cust ? d.satSum / d.cust : 0,
       missed: Object.entries(d.missed).sort((a, b) => b[1] - a[1]).slice(0, 4), best: Object.entries(d.sold).sort((a, b) => b[1] - a[1]).slice(0, 5),
       complaints: Object.entries(d.complaints).sort((a, b) => b[1] - a[1]).slice(0, 3), cash: S.cash, repV: S.rep, goals: [],
       cmp: Object.entries(d.cmp || {}).sort((a, b) => b[1] - a[1]).slice(0, 3), lostN: d.lostN || 0, lostV: d.lostV || 0, shelfOut: d.shelfOut || 0, soldN, walk: d.walk || 0, clr,
@@ -475,7 +521,7 @@
     for (const g of CM.GOALS) if (g.day === S.day) { const ok = g.test(S); S.goals[g.day] = ok; rep.goals.push({ text: CM.nm(g), ok }); }
     S.history.push({ day: S.day, rev: d.rev, net, cust: d.cust, gross, cogs: d.cogs, waste: waste.cost, fixed: wages + power + rent, training, fees: d.fees, sold: Object.assign({}, d.sold), rv: Object.assign({}, d.rv || {}), flow: Object.assign({}, d.flow), startCash: d.startCash, cash: S.cash });
     if (S.history.length > 30) S.history.shift();
-    S.lastSold = d.sold; S.lastMissed = d.missed;
+    S.lastSold = Object.assign({}, d.sold); S.lastMissed = Object.assign({}, d.missed);
     // tomorrow
     S.eventLeft = Math.max(0, S.eventLeft - 1); if (!S.event) S.eventLeft = 0; if (!S.eventLeft) S.event = null;
     if (!S.event && S.day >= 2 && rnd() < 0.3) { const e = pick(CM.EVENTS); S.eventTmr = e.id; } else S.eventTmr = S.event;
@@ -493,7 +539,10 @@
     if (S.eventTmr && S.eventTmr !== S.event) { const e = CM.EVENTS.find(x => x.id === S.eventTmr); S.event = e.id; S.eventLeft = e.days; if (e.weather) S.weather = e.weather; }
     S.eventTmr = null;
     if (S.day >= CM.RIVAL.day && !S.rival.open) { S.rival.open = true; emit('toast', { text: CM.t('rival_open', CM.nm(CM.RIVAL)), long: true }); }
-    S.rival.promo = S.rival.open && rnd() < 0.15; if (S.rival.promo) emit('toast', { text: CM.t('rival_promo', CM.nm(CM.RIVAL)) });
+    // the rival's sale days are decided a day ahead, so scouting can see tomorrow's; your own one-day sale ends
+    S.rival.promo = S.rival.open && (S.rival.promoTmr != null ? S.rival.promoTmr : rnd() < 0.15); S.rival.promoTmr = rnd() < 0.15;
+    if (S.promo && S.promo.day < S.day) { if (!S.clear[S.promo.pid]) S.prices[S.promo.pid] = S.promo.old; S.promo = null; }
+    if (S.rival.promo) emit('toast', { text: CM.t('rival_promo', CM.nm(CM.RIVAL)) });
     if (S.day - (S.poolDay || 1) >= 3) { S.candidates = rollCandidates(); S.poolDay = S.day; }
     S.litter = S.litter.slice(0, 3); S.today.startCash = S.cash; S.today.repStart = S.rep;
     // festivals: announce, then mark leftovers down the day after
@@ -528,7 +577,8 @@
 
   CM.sim = { newGame, load, save, hasSave, tick, nextDay, get S() { return S; }, R, cellsOf, frontOf, behindOf, door, outside, canPlace, addFixture, sellFixture, moveFixture,
     restockSlot, restockAll, restockable, backTotal, setSlot, cook, order, addFlow: flow, backCount, onShelf, inTransit, carried, rivalShare, priceIndex, perDay, festSuggest, festNear, OPEN, NEVER, free, inside,
-    wageOf, spdMul, effOf, coverage, skillPicks, learn, train, trainCost, has, FRESH,
+    wageOf, spdMul, effOf, coverage, skillPicks, learn, train, trainCost, has, FRESH, target, suggestQty, orderBudget, yestSold, wageAfterTrain, reroll, promo, promoOn, scout, setTheme, PROMO_COST, SCOUT_COST,
+    cleanAll() { const n = S.litter.length; S.litter = []; S.rep = clamp(S.rep + Math.min(3, n * 0.3), 0, 100); return n; },
     hire(c) { if (!c || c.hired || S.staff.length >= 4) return false; c.hired = true; const tr = TR[c.trait] || {};
       const s = makeStaff(Object.assign({}, c, { hired: undefined, shift: tr.eveOnly ? 'eve' : S.staff.filter(x => x.shift === 'day').length <= S.staff.filter(x => x.shift === 'eve').length ? 'day' : 'eve' }));
       s.skills = (c.skills || []).slice(); s.wage = wageOf(s); S.staff.push(s); return true; },

@@ -126,6 +126,13 @@ window.CM = window.CM || {};
 
   CM.STAFF_NAMES = { zh: ['小美', '阿傑', '小芸', '阿凱', '佩佩', '小宇', '阿芳', '志明', '春嬌', '小安'], en: ['Mia', 'Jay', 'Yun', 'Kai', 'Pei', 'Yu', 'Fang', 'Ming', 'Joy', 'Ann'] };
   CM.RIVAL = { zh: '星光超商', en: 'StarLite Mart', day: 8 };
+  // decoration colour schemes: a wash over the floor and walls (sw = swatch on the button)
+  CM.THEMES = [
+    { zh: '原色', en: 'Original', sw: '#efe3c8' },
+    { zh: '暖陽', en: 'Sunny', sw: '#f4c27a', floor: 'rgba(255,170,80,0.16)', wall: 'rgba(255,190,110,0.22)' },
+    { zh: '薄荷', en: 'Mint', sw: '#9fd8c0', floor: 'rgba(120,200,170,0.15)', wall: 'rgba(110,200,170,0.26)' },
+    { zh: '夜藍', en: 'Night blue', sw: '#8ea0d8', floor: 'rgba(90,110,190,0.14)', wall: 'rgba(80,100,190,0.28)' },
+    { zh: '櫻花', en: 'Blossom', sw: '#f2b8c6', floor: 'rgba(240,150,170,0.13)', wall: 'rgba(240,150,180,0.24)' }];
   CM.START = { cash: 60000, rent: 2000, wage: 900, days: 30, rep: 50, easyRent: 1500 };
   CM.GOALS = [ // checked at the end of the day
     { day: 7, zh: '第 7 天結束時現金達 NT$65,000', en: 'Have NT$65,000 cash at the end of day 7', test: s => s.cash >= 65000 },
@@ -134,6 +141,9 @@ window.CM = window.CM || {};
 
   CM.T = {
     zh: {
+      promo: '特價', promo_tag: '今日特價', promo_hint: '一天一項：打 8 折、印傳單 NT$500。這項會多賣約 3 成，來客也多一點，還能抵掉對手一些客人；明天自動恢復原價。', promo_used: '今天的特價已經用掉了', promo_busy: '今天已經有特價了（一天一項）', promo_on: '📣 今日特價：{0} NT${1}，傳單已發', f_promo: '特價傳單', f_scout: '偵查對手', f_mkt: '傳單／偵查',
+      theme: '配色', theme_ok: '店面換成「{0}」配色', cal_title: '30 天行事曆', cal_legend: '💝🐉🥮 節慶（前 3 天起可訂節慶商品，黃底）· 🏆 目標檢查日 · 🏪 對手開幕', cal_window: '{0}備貨期', cal_from: '第 {0} 天起可訂',
+      scout: '偵查對手', scout_btn: '派人去看 {0}', scout_what: '看對手今天搶走多少客人、價格比較，以及明天會不會特價', scout_closed: '對手還沒開幕（第 8 天）', scout_share: '今天被搶走的客人：{0}', scout_idx: '價格指數：你 {0}／對手 {1}（100 = 建議價）', scout_promo_yes: '⚠️ 對手明天要特價：可以在「價格」排一天特價抵銷', scout_promo_no: '對手明天沒有特價', scout_dear: '你比建議價貴 1 成以上', scout_ok: '你的價格不比對手貴，主要差在口碑和缺貨',
       title: '巷口小舖', subtitle: 'Corner Mart · 懷舊便利商店經營', new_game: '開新店', cont: '繼續經營', lang: 'English',
       day: '第 {0} 天', cash: '現金', rep: '口碑', order: '訂貨', prices: '價格', build: '擺設', staff: '員工', report: '報表', menu: '選單',
       close: '關閉', ok: '確定', cancel: '取消', save: '存檔', saved: '已存檔', quit_title: '回標題畫面',
@@ -178,7 +188,7 @@ window.CM = window.CM || {};
       leave_title: '離開遊戲？', leave_text: '進度已自動存檔，下次可以「繼續經營」。', leave: '離開', day_start: '第 {0} 天開門了（1× 速度）', ghost_hint: '移動滑鼠或點店裡的地板選位置',
       // round 3
       th_pricey: '{0}太貴', th_missing: '沒有{0}', th_wait: '排太久了', th_dirty: '店裡好髒', th_new: '{0}新品不錯', th_happy: '買到了', th_grumble: '{0}有點貴',
-      pack_adj: '箱裝 {0}：已調整為 {1}（多 {2} 件 +{3}）', shortage: '缺貨／快不夠', fill_target: '補到目標量', today_sold: '今日售', product: '商品', target_note: '目標量：日銷 × 天數（鮮食 1 天、其他 2 天）− 現有',
+      pack_adj: '箱裝 {0}：已調整為 {1}（多 {2} 件 +{3}）', shortage: '缺貨／快不夠', fill_target: '補到目標量', today_sold: '今日售', product: '商品', target_note: '目標量：近 3 日平均日銷 × 1.5 天 − 現有（鮮食最多 1 天份）；總額不超過近 3 日平均毛利 × 1.5', fill_cut: '已按預算上限 {0} 縮減建議量', fill_none: '存貨都夠，不用補', clean_all: '🧹 打掃（{0} 處垃圾）', cleaned: '打掃了 {0} 處垃圾，口碑回升', press_play: '準備好了就按上方 ▶ 開門營業', queue_hint2: '排隊快滿了！先雇一位店員在場幫忙裝袋（結帳快約 40%），有錢再加第二台收銀台。',
       out_order: '📦 {0} 格賣完、倉庫沒貨：去訂貨', unshelved: '未上架：{0}（點貨架「換商品」放上去）', night_fill: '夜班補上架 {0} 件', night_fill_staff: '（晚班店員多補 {0} 件）',
       paused_modal: '⏸ 面板開著時暫停', over_sugg: '建議 ≤ {0}',
       cmp_title: '客人抱怨 Top 3', lost_title: '缺貨與流失', lost_line: '想買沒買到 {0} 件（流失率 {1}%），錯失營收 {2}', walkout: '空手離開 {0} 人',
@@ -186,22 +196,25 @@ window.CM = window.CM || {};
       sale_n: '{0} 筆', sale_h: '{0} 點',
       // staff
       st_sta: '體力', st_spd: '速度', st_frd: '親和', st_lvl: 'Lv{0}', st_xp: '經驗 {0}/{1}', st_energy: '精神', st_trait: '特質', st_skills: '技能', st_noskill: '還沒有技能（升級時三選一）',
-      shift_off: '休假', shift_train: '明天受訓', train: '訓練', train_cost: '訓練 {0}', train_pick: '要加強哪一項？訓練會佔掉明天一整班，完成後升 1 級、該屬性 +1。', train_ok: '{0} 明天去受訓', train_max: '已滿級',
+      shift_off: '休假', shift_train: '明天受訓', shift_train_now: '今日受訓中', train: '訓練', train_cost: '訓練 {0}', train_pick: '要加強哪一項？明天整天去上課（不上班、付半薪）；當天下班時該屬性 +1、升 1 級、可選新技能。', train_ok: '{0} 明天去受訓，課後升級', train_wage: '日薪 {0}→{1}', train_max: '已滿級',
       lvl_up: '{0} 升到 {1} 級！到「員工」選一個新技能', pick_skill: '⬆ 升級了！選一個技能：', learned: '{0} 學會了「{1}」',
       fixed_cost: '每日固定成本 {0}（租金 {1} ＋ 薪水 {2} ＋ 電費 {3}）', avg_gross: '近 {0} 日平均毛利 {1}', after_hire: '雇用後固定成本 {0}', cost_warn: '⚠️ 固定成本比毛利高，雇人前先確定生意夠',
       coverage: '本班覆蓋', cov_till: '收銀', cov_stock: '補貨', cov_serve: '服務', next_pool: '應徵者每 3 天換一批，下次：第 {0} 天', eve_only: '只能排晚班',
-      wage_up: '每升 1 級日薪 +8%', staff_rep: '👥 員工表現', st_day: '+{0} 經驗 · 精神 {1}%',
-      c_fastpay: '快手結帳：留住 {0} 位差點排隊走掉的客人', c_autostock: '自動補架：補上快空的貨架 {0} 件', c_barista: '咖啡師：多賺 {0}（省豆 {1} 份）', c_fresh: '鮮食管家：少報廢 {0} 件',
+      wage_up: '日薪：每升 1 級 +8%，訓練加的屬性每點另加約 NT$45。', reroll: '🔄 換一組（每級一次）', cov_note: '店長固定顧第 1 台收銀；有店員在場會幫忙裝袋，或顧第 2 台以後的收銀台。補貨由不在收銀台的店員負責。', cov_line: '{0}（{1}）', cov_crew: '{0} 人：{1}', cov_owner: '只有店長', cov_tillp: '結帳速度 {0}', cov_bag: '{0} 幫忙裝袋', cov_till2: '{0} 顧第 2 台', cov_stockp: '補貨人力 {0}', cov_nostock: '沒人補貨（靠你和夜間補架）', cov_frd: '親和 {0}/5', trained_k: '🎓 受訓完成：{0} +1，升 Lv{1}', staff_rep: '👥 員工表現', st_day: '+{0} 經驗 · 精神 {1}%',
+      c_fastpay: '快手結帳：留住 {0} 位差點排隊走掉的客人', c_autostock: '自動補架：從倉庫把 {0} 件補上快空的貨架', c_barista: '咖啡師：多賺 {0}（省豆 {1} 份）', c_fresh: '鮮食管家：少報廢 {0} 件',
       c_greeter: '親切招呼：{0} 位客人滿意度 +10%，口碑 +2', c_owl: '夜貓子：夜間多約 {0} 位客人', c_broke: '粗心：摔壞 {0} 件', c_tired: '太累了：效率只有 {0}%',
       f_training: '員工訓練', f_clearance: '鮮食員工價出清',
       // festivals / clearance
       fest_soon: '{0} {1}還有 {2} 天！{3}需求會大增，建議進貨約 {4} 件', fest_today: '{0} 今天是{1}！{2}賣最好的一天', fest_after: '{0}過了：剩下的{1}已自動 5 折清倉', clear_tag: '清倉', fest_tag: '節慶',
       // checklist / difficulty / panels
-      check_title: '開店清單', ck_fx: '點一個貨架：補貨、換商品', ck_order: '「訂貨」：下明天的貨', ck_price: '「價格」：看看售價', ck_staff: '「員工」：看排班與成本', ck_open: '按 ▶ 開門營業', ck_next: '下一步：{0}', ck_hide: '收起',
+      check_title: '開店清單', ck_fx: '點店裡的貨架（不用進擺設）：補貨、換商品', ck_order: '「訂貨」：下明天的貨', ck_price: '「價格」：看看售價', ck_staff: '「員工」：看排班與成本', ck_open: '按 ▶ 開門營業', ck_next: '下一步：{0}', ck_hide: '收起',
       diff_title: '選擇難度', diff_text: '輕鬆：客人多一點、比較不嫌貴、鮮食多放 1 天、租金 1,500。標準：原本的挑戰。', diff_easy: '🌱 輕鬆（新手）', diff_std: '🏪 標準', easy_tag: '輕鬆',
       week_title: '近 7 日損益', wk_rev: '營業額', wk_gross: '毛利', wk_fixed: '租金＋薪水＋電費', wk_waste: '報廢', wk_net: '淨利', wk_cash: '現金 {0} → {1}（流水加總相符 ✓）', cat_title: '品類毛利排行（近 7 日）', go_price: '調價', yest: '昨日', gm: '毛利率', need_fest: '節慶商品要先放上貨架（點貨架「換商品」）'
     },
     en: {
+      promo: 'Sale', promo_tag: 'On sale today', promo_hint: 'One item a day: 20% off plus NT$500 of flyers. It sells about 30% more, a few more people come in, and it wins back some customers from the rival; the price goes back tomorrow.', promo_used: "Today's sale is used", promo_busy: 'There is already a sale today (one a day)', promo_on: '📣 On sale today: {0} NT${1}; flyers are out', f_promo: 'Sale flyers', f_scout: 'Scouting', f_mkt: 'Flyers / scouting',
+      theme: 'Colours', theme_ok: 'The shop is now "{0}"', cal_title: '30-day calendar', cal_legend: '💝🐉🥮 festivals (their goods can be ordered from 3 days before, yellow) · 🏆 goal check · 🏪 rival opens', cal_window: '{0} stock-up', cal_from: 'order from day {0}',
+      scout: 'Scout the rival', scout_btn: 'Send someone {0}', scout_what: "See how many customers they take today, prices compared, and whether they run a sale tomorrow", scout_closed: 'The rival is not open yet (day 8)', scout_share: 'Customers lost to them today: {0}', scout_idx: 'Price index: you {0} / them {1} (100 = list price)', scout_promo_yes: '⚠️ They run a sale tomorrow: plan a one-day sale in Prices to answer it', scout_promo_no: 'No sale from them tomorrow', scout_dear: 'More than 10% over list', scout_ok: 'You are not dearer than them; the gap is reputation and empty shelves',
       title: 'Corner Mart', subtitle: '巷口小舖 · a nostalgic convenience-store sim', new_game: 'New store', cont: 'Continue', lang: '中文',
       day: 'Day {0}', cash: 'Cash', rep: 'Reputation', order: 'Order', prices: 'Prices', build: 'Layout', staff: 'Staff', report: 'Reports', menu: 'Menu',
       close: 'Close', ok: 'OK', cancel: 'Cancel', save: 'Save', saved: 'Saved', quit_title: 'Title screen',
@@ -245,23 +258,23 @@ window.CM = window.CM || {};
       no_day_shift: '⚠️ Nobody on the day shift (6–15)', no_eve_shift: '⚠️ Nobody on the evening shift (15–24)', go_order_all: '📦 Stock room empty: order', all_full: 'Shelves are full',
       leave_title: 'Leave the game?', leave_text: 'Your progress is saved; use Continue next time.', leave: 'Leave', day_start: 'Day {0} is open (1× speed)', ghost_hint: 'Move the mouse or tap the floor to pick a spot',
       th_pricey: '{0}? Too pricey', th_missing: 'No {0}?', th_wait: 'This line…', th_dirty: 'So messy', th_new: 'New {0}, nice', th_happy: 'Got it', th_grumble: '{0} is a bit pricey',
-      pack_adj: 'Case of {0}: rounded to {1} (+{2} items, +{3})', shortage: 'Out / running low', fill_target: 'Fill to target', today_sold: 'Today', product: 'Product', target_note: 'Target: per day × days (fresh 1, others 2) − what you have',
+      pack_adj: 'Case of {0}: rounded to {1} (+{2} items, +{3})', shortage: 'Out / running low', fill_target: 'Fill to target', today_sold: 'Today', product: 'Product', target_note: 'Target: 3-day average sales × 1.5 days − on hand (fresh food at most 1 day); total kept under 1.5 × the 3-day average gross profit', fill_cut: 'Cut to the budget of {0}', fill_none: 'Stock is enough; nothing to add', clean_all: '🧹 Clean up ({0} litter)', cleaned: 'Cleaned {0} litter; reputation up', press_play: 'When ready, press ▶ at the top to open', queue_hint2: 'The line is almost full! Hire a clerk to bag at the till first (about 40% faster), then add a second checkout when you can afford it.',
       out_order: '📦 {0} slots sold out, none in stock: order', unshelved: 'Not on a shelf: {0} (use Change on a shelf)', night_fill: 'The night shift put {0} items out', night_fill_staff: ' (evening clerks added {0})',
       paused_modal: '⏸ Paused while a panel is open', over_sugg: 'suggest ≤ {0}',
       cmp_title: 'Top 3 complaints', lost_title: 'Missed sales', lost_line: '{0} items wanted but not bought ({1}% lost), {2} of sales missed', walkout: '{0} left with nothing',
       fix_pricey: '→ lower the price', fix_soldout: '→ order / restock', fix_notsold: '→ put it on a shelf', fix_wait: '→ add a checkout, hire a clerk', fix_dirty: '→ pick up litter, add bins', fix_beans: '→ order coffee beans',
       sale_n: '{0} sales', sale_h: '{0}:00',
       st_sta: 'Stamina', st_spd: 'Speed', st_frd: 'Charm', st_lvl: 'Lv{0}', st_xp: 'XP {0}/{1}', st_energy: 'Energy', st_trait: 'Trait', st_skills: 'Skills', st_noskill: 'No skills yet (pick 1 of 3 on level-up)',
-      shift_off: 'Day off', shift_train: 'Training tomorrow', train: 'Train', train_cost: 'Train {0}', train_pick: 'Which stat? Training takes tomorrow\'s whole shift; then +1 level and +1 to that stat.', train_ok: '{0} trains tomorrow', train_max: 'Max level',
+      shift_off: 'Day off', shift_train: 'Training tomorrow', shift_train_now: 'On a course today', train: 'Train', train_cost: 'Train {0}', train_pick: 'Which stat? Tomorrow is a course day (not in the shop, half pay); at closing that stat +1, +1 level and a new skill.', train_ok: '{0} trains tomorrow, levels up after', train_wage: 'wage {0}→{1}', train_max: 'Max level',
       lvl_up: '{0} reached level {1}! Pick a new skill in Staff', pick_skill: '⬆ Level up! Pick a skill:', learned: '{0} learned "{1}"',
       fixed_cost: 'Fixed cost per day {0} (rent {1} + wages {2} + power {3})', avg_gross: 'Avg. gross profit, last {0} days {1}', after_hire: 'Fixed cost after hiring {0}', cost_warn: '⚠️ Fixed costs are above gross profit: make sure trade is there before hiring',
       coverage: 'Shift coverage', cov_till: 'Till', cov_stock: 'Restock', cov_serve: 'Service', next_pool: 'New applicants every 3 days; next on day {0}', eve_only: 'Evenings only',
-      wage_up: 'Wage +8% per level', staff_rep: '👥 Staff', st_day: '+{0} XP · energy {1}%',
+      wage_up: 'Wage: +8% per level, plus about NT$45 per stat point added by training.', reroll: '🔄 Other choices (once per level)', cov_note: 'The owner always runs till 1; a clerk on the floor bags for them, or runs till 2 and up. Clerks not at a till restock.', cov_line: '{0} ({1})', cov_crew: '{0} on shift: {1}', cov_owner: 'owner only', cov_tillp: 'checkout speed {0}', cov_bag: '{0} bags', cov_till2: '{0} on till 2', cov_stockp: 'restocking {0}', cov_nostock: 'nobody restocks (you and the night fill)', cov_frd: 'charm {0}/5', trained_k: '🎓 Course done: {0} +1, now Lv{1}', staff_rep: '👥 Staff', st_day: '+{0} XP · energy {1}%',
       c_fastpay: 'Fast checkout: kept {0} customers who nearly walked out of the line', c_autostock: 'Auto restock: refilled {0} items on nearly empty shelves', c_barista: 'Barista: {0} extra ({1} portions of beans saved)', c_fresh: 'Fresh-food keeper: {0} fewer items wasted',
       c_greeter: 'Warm welcome: {0} customers +10% satisfaction, +2 reputation', c_owl: 'Night owl: about {0} extra night customers', c_broke: 'Careless: broke {0} items', c_tired: 'Tired: working at {0}%',
       f_training: 'Staff training', f_clearance: 'Fresh food sold off to staff',
       fest_soon: '{0} {1} in {2} days! {3} will sell big: order about {4}', fest_today: "{0} It's {1}! The best day for {2}", fest_after: '{0} is over: leftover {1} marked down 50%', clear_tag: 'Clearance', fest_tag: 'Festival',
-      check_title: 'Opening checklist', ck_fx: 'Click a shelf: restock, change product', ck_order: 'Order: tomorrow\'s stock', ck_price: 'Prices: check them', ck_staff: 'Staff: shifts and costs', ck_open: 'Press ▶ to open', ck_next: 'Next: {0}', ck_hide: 'Hide',
+      check_title: 'Opening checklist', ck_fx: 'Click a shelf in the shop (not Layout): restock, change product', ck_order: 'Order: tomorrow\'s stock', ck_price: 'Prices: check them', ck_staff: 'Staff: shifts and costs', ck_open: 'Press ▶ to open', ck_next: 'Next: {0}', ck_hide: 'Hide',
       diff_title: 'Difficulty', diff_text: 'Easy: a few more customers, less fussy about prices, fresh food keeps 1 more day, rent 1,500. Standard: the full challenge.', diff_easy: '🌱 Easy', diff_std: '🏪 Standard', easy_tag: 'Easy',
       week_title: 'Last 7 days', wk_rev: 'Sales', wk_gross: 'Gross profit', wk_fixed: 'Rent + wages + power', wk_waste: 'Waste', wk_net: 'Net profit', wk_cash: 'Cash {0} → {1} (matches the daily cash flows ✓)', cat_title: 'Gross profit by category (7 days)', go_price: 'Prices', yest: 'Yest.', gm: 'Margin', need_fest: 'Put festival goods on a shelf first (Change on a shelf)'
     }};

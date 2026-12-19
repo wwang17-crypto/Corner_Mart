@@ -87,6 +87,7 @@
       const p = pattern('floor_shop', '#efe3c8');
       if (typeof p === 'object' && p.setTransform) { const i = img('floor_shop'); p.setTransform(new DOMMatrix().scale(2 / i.width, 2 / i.height)); }
       g.fillStyle = p; g.fillRect(0, 0, S.W, S.H);
+      const th = CM.THEMES[S.theme || 0]; if (th.floor) { g.fillStyle = th.floor; g.fillRect(0, 0, S.W, S.H); } // colour scheme
       g.strokeStyle = 'rgba(120,90,50,0.10)'; g.lineWidth = 0.02;
       for (let x = 0; x <= S.W; x++) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, S.H); g.stroke(); }
       for (let y = 0; y <= S.H; y++) { g.beginPath(); g.moveTo(0, y); g.lineTo(S.W, y); g.stroke(); }
@@ -107,7 +108,7 @@
       g.save(); const [x0, y0] = R.iso(ax, ay);
       if (along === 'x') g.transform(TW / 2, TH / 2, 0, WALLH, x0, y0 - WALLH); else g.transform(-TW / 2, TH / 2, 0, WALLH, x0, y0 - WALLH); // v: 0 = top of the wall, 1 = floor
       if (typeof p === 'object' && p.setTransform) { const i = img('wall_shop'); p.setTransform(new DOMMatrix().scale(2.5 / i.width, 1 / i.height)); }
-      g.fillStyle = p; g.fillRect(0, 0, len, 1); g.fillStyle = `rgba(40,30,20,${shade})`; g.fillRect(0, 0, len, 1);
+      g.fillStyle = p; g.fillRect(0, 0, len, 1); const th = CM.THEMES[S.theme || 0]; if (th.wall) { g.fillStyle = th.wall; g.fillRect(0, 0, len, 1); } g.fillStyle = `rgba(40,30,20,${shade})`; g.fillRect(0, 0, len, 1);
       g.fillStyle = '#8a6a48'; g.fillRect(0, 0.965, len, 0.035); g.fillStyle = '#b98a5a'; g.fillRect(0, 0, len, 0.03);
       g.restore();
     };

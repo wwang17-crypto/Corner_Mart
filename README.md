@@ -17,6 +17,8 @@ Play: https://wwang17-crypto.github.io/Corner_Mart/
 - Order sheet: shortages pinned on top, "fill to target", today's and yesterday's sales, case rounding shown with the extra cost.
 - Fresh food expires, a rival store opens on day 8, random events shake things up. 30 days, three goals, a final grade. Easy or standard difficulty.
 - Opening checklist, weekly profit and loss with gross profit by category; any open panel pauses the clock.
+- One-day sales (20% off one item, flyers NT$500), scouting the rival (their share, prices, tomorrow's sale), a 30-day calendar, floor and wall colour schemes.
+- Training is a course day (half pay); the stat and level come at closing. The shift summary shows checkout speed and restocking hands as numbers.
 
 Controls: click furniture to restock / change products, Space pauses, 1-4 set the speed, R rotates while placing, Esc cancels.
 

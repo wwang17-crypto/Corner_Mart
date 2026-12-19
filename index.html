@@ -109,6 +109,12 @@
   body.portrait .opt { display: none; } body.portrait .cards { grid-template-columns: 1fr; } body.portrait .stats { grid-template-columns: 1fr; }
   body.portrait .modal table { font-size: 13px; } body.portrait .modal .pi { width: 24px; height: 24px; } body.portrait td, body.portrait th { padding: 3px 2px; }
   body.portrait #info .tag { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 1px 0; } body.portrait #info-t { min-width: 0; flex: 1; } body.portrait #info-t > b:first-child, body.portrait #info-t > b:first-child + br, body.portrait #info-t .hrs, body.portrait #info-t .hb { display: none; } body.portrait #info-t { font-size: 12px; line-height: 1.3; } body.portrait .qty input { width: 42px; } body.portrait .panel .hx .pz { display: none; }
+  .calg { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; margin: 4px 0; }
+  .cal { border: 1px solid #d8c8a0; border-radius: 6px; padding: 2px 3px; min-height: 34px; font-size: 11px; background: #fffaf0; display: flex; flex-direction: column; align-items: center; }
+  .cal span { font-size: 13px; line-height: 1.1; } .cal.win { background: #fff0b8; } .cal.past { opacity: .45; } .cal.now { outline: 2px solid #c8502a; font-weight: 700; }
+  #palette .thm { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }
+  #palette button.sw { width: 24px; height: 24px; min-width: 0; padding: 0; border-radius: 50%; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
+  #palette button.sw.on { outline: 2px solid #5a3a20; }
 </style>
 </head>
 <body>
@@ -138,12 +144,12 @@
 <div id="tut" class="panel hidden"></div>
 <div id="title"><h1 id="t-title"></h1><div class="sub" id="t-sub"></div><div class="btns"><button class="pri" id="t-new"></button><button id="t-cont"></button><button id="t-lang"></button></div></div>
 
-<script src="assets_data.js?v=3"></script>
-<script src="src/data.js?v=3"></script>
-<script src="src/sim.js?v=3"></script>
-<script src="src/render.js?v=3"></script>
-<script src="src/audio.js?v=3"></script>
-<script src="src/ui.js?v=3"></script>
-<script src="src/main.js?v=3"></script>
+<script src="assets_data.js?v=4"></script>
+<script src="src/data.js?v=4"></script>
+<script src="src/sim.js?v=4"></script>
+<script src="src/render.js?v=4"></script>
+<script src="src/audio.js?v=4"></script>
+<script src="src/ui.js?v=4"></script>
+<script src="src/main.js?v=4"></script>
 </body>
 </html>
