@@ -113,7 +113,7 @@ window.CM = window.CM || {};
       hire: '雇用', fire: '解雇', shift_day: '早班 6–15', shift_eve: '晚班 15–24', wage: '日薪', speed: '手腳', staff_hint: '店員會顧收銀台、自動補貨、打掃。沒有店員時由店長（你）顧收銀台，補貨要自己點。',
       skill: ['普通', '俐落', '超快'], candidates: '應徵者', your_staff: '你的店員', none_yet: '還沒有',
       rep_lbl: '口碑', weather_tmr: '明天天氣', event_tmr: '明天', end_day: '打烊結算', next_day: '開始第 {0} 天',
-      revenue: '營業額', cogs: '商品成本', gross: '毛利', rent: '租金', wages: '薪水', power: '電費', waste: '過期報廢', fees: '其他收入', net: '本日淨利',
+      revenue: '營業額', cogs: '已售商品成本', gross: '毛利', rent: '租金', wages: '薪水', power: '電費', waste: '過期報廢', fees: '其他收入', net: '本日淨利',
       customers: '來客數', sat: '平均滿意度', missed: '缺貨錯失', best: '暢銷商品', worst: '客人抱怨',
       c_missing: '沒有{0}', c_pricey: '{0}太貴了', c_wait: '排太久', c_dirty: '店裡好髒', c_happy: '買到了！',
       opened: '開門營業！', closing: '打烊時間到，正在結帳…', truck: '貨車到了：{0} 件進倉庫', expired: '{0} 件商品過期報廢', cooked: '{0} 熱好了',
@@ -132,12 +132,16 @@ window.CM = window.CM || {};
       auto_filled: '夜班已把倉庫的貨補上架 {0} 件。', queue_hint: '排隊快滿了！到「擺設」加一台收銀台，再雇店員顧第二台，客人就不會排到走掉。',
       restock_all_btn: '全部補貨', go_order: '去訂貨', short_cash: '現金不足（差 {0}）', hired: '已雇用', fire_confirm: '確定解雇？', clear_all: '清除全部',
       est_daily: '日銷', over_warn: '量偏多，可能過期', coffee_note: '每杯用 1 份咖啡豆，豆子要訂貨', beans: '咖啡豆',
-      cash_flow: '現金流水', cf_start: '開店現金', cf_end: '打烊現金', f_sales: '營業收入', f_orders: '訂貨付款', f_fixtures: '購買家具', f_fxsold: '賣出家具', f_rent: '租金', f_wages: '薪水', f_power: '電費', f_fees: '提款手續費', f_upgrade: '店面升級',
+      cash_flow: '現金流水', cf_start: '開店現金', cf_end: '打烊現金', f_sales: '營業收入', f_orders: '進貨付款（含明天到貨）', f_fixtures: '購買家具', f_fxsold: '賣出家具', f_rent: '租金', f_wages: '薪水', f_power: '電費', f_fees: '提款手續費', f_upgrade: '店面升級',
       rep_change: '口碑 {0} → {1}', reasons_title: '影響口碑的原因', r_soldout: '架上賣完', r_notsold: '店裡沒賣', r_pricey: '嫌太貴', r_wait: '排隊太久', r_dirty: '店裡髒亂', r_happy: '很滿意',
       debt_warn: '⚠️ 現金是負的！打烊時連續 3 天現金為負就會破產。', bankrupt: '破產了…連續 3 天打烊時現金為負，小店只好收起來。',
       loaded_note: '已讀取 {0} 的存檔，遊戲暫停中。店裡的客人已離開，他們手上的商品已放回倉庫。',
       sound_on: '音效：開', sound_off: '音效：關', tap_again: '再點一次同一格就會放下', autosave_note: '每遊戲小時自動存檔', slot_change_note: '換商品時，原本架上的貨會退回倉庫，新商品會從倉庫補上。',
-      new_title: '開新店？', confirm: '確定'
+      new_title: '開新店？', confirm: '確定',
+      net_note: '淨利只算「賣掉的商品」的進價；今天訂的貨（包括明天才到的）是在下方現金流水裡付的，不會算進今天淨利。',
+      late_express: '22:00 後不能叫急件（來不及送）', closing_clock: '打烊中', queue_tip: '排隊 {0} 人！加一台收銀台並雇店員顧',
+      no_day_shift: '⚠️ 早班（6–15）沒有店員', no_eve_shift: '⚠️ 晚班（15–24）沒有店員', go_order_all: '📦 倉庫空了：去訂貨', all_full: '貨架都是滿的',
+      leave_title: '離開遊戲？', leave_text: '進度已自動存檔，下次可以「繼續經營」。', leave: '離開', day_start: '第 {0} 天開門了（1× 速度）', ghost_hint: '移動滑鼠或點店裡的地板選位置'
     },
     en: {
       title: 'Corner Mart', subtitle: '巷口小舖 · a nostalgic convenience-store sim', new_game: 'New store', cont: 'Continue', lang: '中文',
@@ -153,7 +157,7 @@ window.CM = window.CM || {};
       hire: 'Hire', fire: 'Let go', shift_day: 'Day 6–15', shift_eve: 'Evening 15–24', wage: 'Daily wage', speed: 'Speed', staff_hint: 'Clerks run the checkout, restock shelves and clean. Without a clerk you (the owner) run the till and restock by hand.',
       skill: ['Steady', 'Quick', 'Lightning'], candidates: 'Applicants', your_staff: 'Your staff', none_yet: 'None yet',
       rep_lbl: 'Reputation', weather_tmr: "Tomorrow's weather", event_tmr: 'Tomorrow', end_day: 'Closing time', next_day: 'Start day {0}',
-      revenue: 'Sales', cogs: 'Cost of goods', gross: 'Gross profit', rent: 'Rent', wages: 'Wages', power: 'Electricity', waste: 'Expired stock', fees: 'Other income', net: 'Net profit',
+      revenue: 'Sales', cogs: 'Cost of goods sold', gross: 'Gross profit', rent: 'Rent', wages: 'Wages', power: 'Electricity', waste: 'Expired stock', fees: 'Other income', net: 'Net profit',
       customers: 'Customers', sat: 'Avg. satisfaction', missed: 'Missed (out of stock)', best: 'Best sellers', worst: 'Complaints',
       c_missing: 'No {0}?', c_pricey: '{0}? Too pricey', c_wait: 'This queue…', c_dirty: 'So messy', c_happy: 'Got it!',
       opened: "We're open!", closing: 'Closing time, cashing up…', truck: 'Delivery: {0} items into stock', expired: '{0} items expired', cooked: '{0} is ready',
@@ -172,12 +176,16 @@ window.CM = window.CM || {};
       auto_filled: 'The night shift put {0} items out from stock.', queue_hint: 'The line is almost full! Add a second checkout in Layout and hire a clerk to run it, so customers don\'t walk out.',
       restock_all_btn: 'Restock all', go_order: 'Order', short_cash: 'Not enough cash ({0} short)', hired: 'Hired', fire_confirm: 'Sure?', clear_all: 'Clear all',
       est_daily: 'Per day', over_warn: 'a lot: may expire', coffee_note: 'Each cup uses 1 portion of beans: order beans', beans: 'Coffee beans',
-      cash_flow: 'Cash flow', cf_start: 'Cash at opening', cf_end: 'Cash at closing', f_sales: 'Sales', f_orders: 'Orders paid', f_fixtures: 'Furniture bought', f_fxsold: 'Furniture sold', f_rent: 'Rent', f_wages: 'Wages', f_power: 'Electricity', f_fees: 'ATM fees', f_upgrade: 'Store upgrade',
+      cash_flow: 'Cash flow', cf_start: 'Cash at opening', cf_end: 'Cash at closing', f_sales: 'Sales', f_orders: 'Stock bought (incl. arriving tomorrow)', f_fixtures: 'Furniture bought', f_fxsold: 'Furniture sold', f_rent: 'Rent', f_wages: 'Wages', f_power: 'Electricity', f_fees: 'ATM fees', f_upgrade: 'Store upgrade',
       rep_change: 'Reputation {0} → {1}', reasons_title: 'What moved reputation', r_soldout: 'Sold out on the shelf', r_notsold: "Not sold here", r_pricey: 'Too pricey', r_wait: 'Waited too long', r_dirty: 'Messy floor', r_happy: 'Very happy',
       debt_warn: '⚠️ Cash is negative! Three closings in a row below zero and the shop goes bankrupt.', bankrupt: 'Bankrupt… cash was below zero at three closings in a row.',
       loaded_note: 'Loaded the save from {0}; the game is paused. Customers in the shop left and their items went back to stock.',
       sound_on: 'Sound: on', sound_off: 'Sound: off', tap_again: 'Tap the same spot again to place it', autosave_note: 'Saves automatically every game hour', slot_change_note: 'Changing a product sends the old goods back to stock and fills the new one from stock.',
-      new_title: 'New store?', confirm: 'OK'
+      new_title: 'New store?', confirm: 'OK',
+      net_note: 'Net profit only counts what the goods you sold cost. Stock bought today (including tomorrow\'s delivery) is paid in the cash flow below and isn\'t part of today\'s profit.',
+      late_express: 'No express orders after 22:00 (too late to deliver)', closing_clock: 'Closing', queue_tip: '{0} in line! Add a checkout and hire a clerk for it',
+      no_day_shift: '⚠️ Nobody on the day shift (6–15)', no_eve_shift: '⚠️ Nobody on the evening shift (15–24)', go_order_all: '📦 Stock room empty: order', all_full: 'Shelves are full',
+      leave_title: 'Leave the game?', leave_text: 'Your progress is saved; use Continue next time.', leave: 'Leave', day_start: 'Day {0} is open (1× speed)', ghost_hint: 'Move the mouse or tap the floor to pick a spot'
     }};
   CM.lang = (localStorage.getItem('cm_lang') || 'zh');
   CM.t = (k, ...a) => { let s = (CM.T[CM.lang] || CM.T.zh)[k]; if (s === undefined) s = CM.T.zh[k] !== undefined ? CM.T.zh[k] : k; if (typeof s === 'string') a.forEach((v, i) => { s = s.replace('{' + i + '}', v); }); return s; };

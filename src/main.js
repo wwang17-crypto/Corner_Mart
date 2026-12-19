@@ -10,7 +10,7 @@
   function start(load) {
     const ok = load ? sim.load() : sim.newGame(); if (!ok) { sim.newGame(); }
     $('title').classList.add('hidden'); ['hud', 'dock', 'info'].forEach(id => $(id).classList.remove('hidden'));
-    M.started = true; UI.applyLang(); CM.sfx.resume(); fit();
+    M.started = true; UI.applyLang(); CM.sfx.resume(); fit(); history.pushState({ cm: 1 }, '');
     if (sim.S.report) { M.speed = 1; UI.dayReport(sim.S.report); return; }
     if (sim.S.tutorial < t('tut').length) { UI.tutorial(1); }
     else if (load) { M.speed = 0; M.prevSpeed = 1; UI.toast(t('loaded_note', t('day', sim.S.day) + ' ' + clock()), true); } // a reload resumes paused
@@ -22,7 +22,7 @@
     }
     sim.save();
   }
-  M.nextDay = () => { sim.nextDay(); sim.save(); M.speed = Math.max(1, M.prevSpeed || 1); };
+  M.nextDay = () => { sim.nextDay(); sim.save(); M.setSpeed(1); UI.toast(t('day_start', sim.S.day)); };
 
   // ---------------- loop ----------------
   let last = performance.now();
@@ -40,7 +40,7 @@
     const ev = sim.R.events.splice(0);
     for (const e of ev) {
       if (e.type === 'toast') UI.toast(e.text, e.long);
-      else if (e.type === 'sale') { CM.sfx.sale(); floatAt(e.x, e.y, '+' + CM.money(e.sum)); UI.fxDirty = true; }
+      else if (e.type === 'sale') { CM.sfx.sale(); saleFloat(e.x, e.y, e.sum); UI.fxDirty = true; }
       else if (e.type === 'door') CM.sfx.door();
       else if (e.type === 'truck') { CM.sfx.truck(); UI.fxDirty = true; }
       else if (e.type === 'hour') sim.save(); // autosave every game hour
@@ -50,6 +50,8 @@
   // stack floating texts that start close together instead of drawing them on top of each other
   function floatAt(x, y, text, col) { const n = R.floats.filter(f => f.t > 0.9 && Math.abs(f.x - x) < 2 && Math.abs(f.y - y) < 2).length; R.floats.push({ x, y, text, t: 1.4, col, lift: n * 20 }); }
   M.floatAt = floatAt;
+  function saleFloat(x, y, sum) { const f = R.floats.find(f => f.sum && f.t > 0.5 && Math.abs(f.x - x) < 2.5 && Math.abs(f.y - y) < 2.5);
+    if (f) { f.sum += sum; f.text = '+' + CM.money(f.sum); f.t = Math.max(f.t, 1.2); return; } floatAt(x, y, '+' + CM.money(sum)); R.floats[R.floats.length - 1].sum = sum; }
 
   // ---------------- input ----------------
   M.rotateGhost = () => { const gh = R.ghost; if (!gh) return; gh.rot = 1 - gh.rot; if (gh.x != null) gh.err = sim.canPlace(gh.type, gh.x, gh.y, gh.rot, gh.moving); };
@@ -122,6 +124,8 @@
     $('t-cont').onclick = () => start(true);
     $('t-lang').onclick = () => { CM.lang = CM.lang === 'zh' ? 'en' : 'zh'; localStorage.setItem('cm_lang', CM.lang); UI.applyLang(); };
     addEventListener('pagehide', () => { if (M.started && !UI.modalBlocks()) sim.save(); });
+    addEventListener('popstate', () => { if (!M.started || M.leaving) return; history.pushState({ cm: 1 }, ''); const sp = M.speed; M.speed = 0;
+      UI.confirm(t('leave_title'), t('leave_text'), () => { sim.save(); M.leaving = true; history.go(-2); }, () => { M.speed = sp; }, t('leave')); });
     addEventListener('beforeunload', e => { if (M.started && !M.leaving) { sim.save(); e.preventDefault(); e.returnValue = ''; } });
     addEventListener('resize', () => setTimeout(fit, 30)); fit();
     if (new URLSearchParams(location.search).has('autostart')) start(new URLSearchParams(location.search).get('autostart') === 'load');

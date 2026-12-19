@@ -30,7 +30,7 @@
   R.view = { x: 0, y: 0, w: VW, h: VH };
   function resize() {
     const dpr = Math.min(2, devicePixelRatio || 1), box = cv.parentElement.getBoundingClientRect();
-    R.view = box.width / box.height < 1.1 ? { x: 345, y: 95, w: 790, h: 600 } : { x: 0, y: 0, w: VW, h: VH }; const v = R.view;
+    R.view = box.width / box.height < 1.1 ? { x: 368, y: 100, w: 744, h: 590 } : { x: 0, y: 0, w: VW, h: VH }; const v = R.view;
     const s = Math.min(box.width / v.w, box.height / v.h); cv.style.width = v.w * s + 'px'; cv.style.height = v.h * s + 'px';
     cv.width = Math.round(v.w * s * dpr); cv.height = Math.round(v.h * s * dpr); R.scale = s * dpr; R.cssScale = s;
   }
@@ -75,7 +75,7 @@
     if (R.ghost) ghost(S, sim);
     // floats
     R.floats = R.floats.filter(f => (f.t -= 1 / 60) > 0);
-    for (const f of R.floats) { const [x, y] = R.iso(f.x, f.y); g.globalAlpha = Math.min(1, f.t * 2); g.font = 'bold 18px system-ui'; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = '#3a2410'; const fy = y - 80 - (f.lift || 0) - (1.4 - f.t) * 40; g.strokeText(f.text, x, fy); g.fillStyle = f.col || '#ffe27a'; g.fillText(f.text, x, fy); g.globalAlpha = 1; }
+    for (const f of R.floats) { const [x, y] = R.iso(f.x, f.y); g.globalAlpha = Math.min(1, f.t * 2); g.font = 'bold 20px system-ui'; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = '#3a2410'; const fy = y - 80 - (f.lift || 0) - (1.4 - f.t) * 40; g.strokeText(f.text, x, fy); g.fillStyle = f.col || '#ffe27a'; g.fillText(f.text, x, fy); g.globalAlpha = 1; }
     // evening / night tint over the store (the shop's own lights keep it readable)
     if (dark > 0.02) { g.fillStyle = `rgba(30,40,90,${dark * 0.28})`; g.fillRect(0, 0, VW, VH); }
   };

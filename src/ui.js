@@ -24,15 +24,15 @@
     $('speed').querySelectorAll('button').forEach(b => b.onclick = () => { CM.main.setSpeed(+b.dataset.s); });
     if (UI.modal) UI.open(UI.modal, true); if (UI.fx) UI.showFx(UI.fx);
     if (UI.mode === 'build') palette();
-    $('restock-all').textContent = '🧺 ' + t('restock_all_btn');
-    $('restock-all').onclick = () => { const k = sim().restockAll(); if (k) { CM.sfx.click(); UI.toast(t('fill_from_back', k)); } else { CM.sfx.bad(); UI.toast(t('no_back')); } UI.fxDirty = true; };
+    $('restock-all').dataset.m = '';
+    $('restock-all').onclick = () => { if ($('restock-all').dataset.m === 'order') { CM.sfx.click(); return UI.open('order'); } const k = sim().restockAll(); if (k) { CM.sfx.click(); UI.toast(t('fill_from_back', k)); } else { CM.sfx.bad(); UI.toast(t('no_back')); } UI.fxDirty = true; };
   };
 
   // ---------------- HUD ----------------
   UI.hud = function () {
     const s = S(); if (!s) return;
     const h = Math.floor(s.minute / 60) % 24, m = Math.floor(s.minute % 60);
-    $('h-day').textContent = t('day', s.day) + ' / ' + CM.START.days; $('h-time').textContent = String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+    $('h-day').textContent = t('day', s.day) + ' / ' + CM.START.days; const cl = sim().closeTime(); $('h-time').textContent = s.minute >= cl ? (cl === 1440 ? '24:00' : String((cl / 60) % 24).padStart(2, '0') + ':00') + ' ' + t('closing_clock') : String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
     const w = CM.WEATHER[s.weather], ev = s.event && CM.EVENTS.find(e => e.id === s.event);
     $('h-wlbl').textContent = CM.nm(w); $('h-weather').textContent = w.icon + (ev ? ' 🎪' : ''); $('h-weather').parentElement.title = ev ? CM.nm(ev) : '';
     $('h-cash').textContent = money(s.cash); $('h-cash').style.color = s.cash < 0 ? '#b8402a' : '';
@@ -42,10 +42,15 @@
     $('speed').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.s === CM.main.speed));
     // side info: queue, today so far, event
     const q = sim().R.queues.map(x => x.line.length).reduce((a, b) => a + b, 0), d = s.today;
+    const staffedTills = sim().R.staffA.filter(a => a.till > 0).length, tills = sim().R.queues.length;
+    const qtip = q >= 5 && (tills < 2 || staffedTills < tills - 1) ? `<br><span class="tag warn">${esc(t('queue_tip', q))}</span>` : '';
     const it = `<b>${CM.lang === 'zh' ? '今日' : 'Today'}</b><br>${t('revenue')}: ${money(d.rev)}<br>${t('customers')}: ${d.cust} · ${CM.lang === 'zh' ? '排隊' : 'Queue'} ${q}` +
-      (ev ? `<br><span class="tag">🎪 ${esc(CM.nm(ev))}</span>` : '') + (s.rival.promo ? `<br><span class="tag">🔥 ${esc(t('rival_promo', CM.nm(CM.RIVAL)))}</span>` : '') +
+      qtip + (ev ? `<br><span class="tag">🎪 ${esc(CM.nm(ev))}</span>` : '') + (s.rival.promo ? `<br><span class="tag">🔥 ${esc(t('rival_promo', CM.nm(CM.RIVAL)))}</span>` : '') +
       (s.cash < 0 ? `<br><span style="color:#b8402a;font-weight:700">${esc(t('debt_warn'))}</span>` : '') + `<br><span style="opacity:.7">${t('h_open')}${s.open24 ? ' · 24h' : ''}</span>`;
     if (it !== UI._info) { $('info-t').innerHTML = it; UI._info = it; }
+    // Restock all: disabled when shelves are full, turns into a shortcut to ordering when the stock room has nothing for the empty slots
+    const ra = sim().restockable(), rb = $('restock-all'), mode = ra.n ? 'fill' : ra.empty ? 'order' : 'full';
+    if (rb.dataset.m !== mode) { rb.dataset.m = mode; rb.disabled = mode === 'full'; rb.className = (mode === 'order' ? '' : 'pri ') + 'btn'; rb.textContent = mode === 'fill' ? '🧺 ' + t('restock_all_btn') : mode === 'order' ? t('go_order_all') : '✓ ' + t('all_full'); }
     if (UI.fx && UI.fxDirty) UI.showFx(UI.fx);
     UI.fxDirty = false;
   };
@@ -87,7 +92,7 @@
   UI.open = function (k, refresh) {
     if (k === 'build') { UI.close(); UI.setMode(UI.mode === 'build' ? null : 'build'); return; }
     if (!refresh && UI.modal === k) return UI.close();
-    UI.setMode(null); UI.modal = k; const el = $('modal'); el.classList.remove('hidden'); const st = el.scrollTop;
+    UI.setMode(null); UI.modal = k; const el = $('modal'); el.classList.remove('hidden'); const st = el.scrollTop; el.style.maxWidth = { menu: '460px', staff: '660px', report: '660px' }[k] || '';
     ({ order: orderSheet, prices: priceList, staff: staffPanel, report: reportPanel, menu: menuPanel })[k](el);
     el.scrollTop = refresh ? st : 0;
     UI.applyDock();
@@ -119,25 +124,26 @@
       `<button id="o-exp"></button><button class="pri" id="o-go"></button></div>`;
     bindClose(el);
     const foot = () => { let tot = 0, n = 0; for (const id in cart) { tot += cart[id] * P[id].cost; n += cart[id]; }
-      const late = s.minute > 22 * 60, ex = Math.round(tot * 1.5);
+      const late = s.minute > 22 * 60, ex = Math.round(tot * 1.5); $('o-exp').title = late ? t('late_express') : '';
       $('o-tot').textContent = t('total') + ': ' + money(tot);
-      $('o-short').textContent = n && tot > s.cash ? t('short_cash', money(tot - s.cash)) : n && ex > s.cash ? t('short_cash', money(ex - s.cash)) + ' (' + t('express_short') + ')' : '';
+      $('o-short').textContent = late && n ? t('late_express') + (tot > s.cash ? ' · ' : '') : ''; $('o-short').textContent += n && tot > s.cash ? t('short_cash', money(tot - s.cash)) : n && ex > s.cash ? t('short_cash', money(ex - s.cash)) + ' (' + t('express_short') + ')' : '';
       $('o-exp').textContent = t('express') + (n ? ' ' + money(ex) : ''); $('o-exp').disabled = !n || late || ex > s.cash;
       $('o-go').textContent = t('place_order'); $('o-go').disabled = !n || tot > s.cash;
       $('o-clr').disabled = !n; };
-    const row = id => { const tr = el.querySelector(`[data-row="${id}"]`), q = cart[id] || 0, p = P[id];
-      tr.querySelector('input').value = q; tr.querySelector('.sub').textContent = q ? money(q * p.cost) : '';
-      const have = sim().backCount(id) + sim().onShelf(id) + sim().inTransit(id) + q, per = Math.max(s.lastSold[id] || 0, p.pack);
-      tr.querySelector('.ow').innerHTML = q && p.life && p.life <= 2 && have > per * p.life * 1.5 ? ` <span class="tag warn">${t('over_warn')}</span>` : ''; foot(); };
-    const setQ = (id, v) => { const pk = P[id].pack; v = Math.max(0, Math.min(MAXQ, Math.round((+v || 0) / pk) * pk)); if (v) cart[id] = v; else delete cart[id]; row(id); };
+    const row = (id, typing) => { const tr = el.querySelector(`[data-row="${id}"]`), q = cart[id] || 0, p = P[id];
+      if (!typing) tr.querySelector('input').value = q; tr.querySelector('.sub').textContent = q ? money(q * p.cost) : '';
+      // warn only well above a normal day: yesterday's sales plus what people asked for and didn't get (or a typical day before there is any history)
+      const have = sim().backCount(id) + sim().onShelf(id) + sim().inTransit(id) + q, per = Math.max(((s.lastSold || {})[id] || 0) + ((s.lastMissed || {})[id] || 0), s.day === 1 && !s.history.length ? 20 : p.pack);
+      tr.querySelector('.ow').innerHTML = q && p.life && p.life <= 2 && have > per * p.life * 1.6 ? ` <span class="tag warn">${t('over_warn')}</span>` : ''; foot(); };
+    const setQ = (id, v, typing) => { const pk = P[id].pack; v = Math.max(0, Math.min(MAXQ, Math.ceil((+v || 0) / pk) * pk)); if (v) cart[id] = v; else delete cart[id]; row(id, typing); };
     el.querySelectorAll('[data-d]').forEach(b => { const step = () => setQ(b.dataset.d, (cart[b.dataset.d] || 0) + P[b.dataset.d].pack * +b.dataset.v); let tmr = null;
       const stop = () => { clearTimeout(tmr); clearInterval(tmr); tmr = null; };
       b.onpointerdown = e => { e.preventDefault(); step(); CM.sfx.click(); tmr = setTimeout(() => { tmr = setInterval(step, 70); }, 380); };
       b.onpointerup = b.onpointerleave = b.onpointercancel = stop; b.onclick = e => { if (e.detail === 0) step(); }; }); // keyboard Enter/Space still works
-    el.querySelectorAll('[data-q]').forEach(i => { i.onchange = () => setQ(i.dataset.q, i.value); i.onfocus = () => i.select(); });
+    el.querySelectorAll('[data-q]').forEach(i => { i.oninput = () => setQ(i.dataset.q, i.value, true); i.onchange = i.onblur = () => setQ(i.dataset.q, i.value); i.onfocus = () => i.select(); });
     for (const id in cart) row(id); foot();
     $('o-clr').onclick = () => { for (const id of Object.keys(cart)) { delete cart[id]; row(id); } };
-    const send = ex => { const e = sim().order(Object.assign({}, cart), ex); if (e) { CM.sfx.bad(); UI.toast(t(e)); return; } for (const k in cart) delete cart[k]; CM.sfx.truck(); const st = el.scrollTop; orderSheet(el); el.scrollTop = st; };
+    const send = ex => { document.activeElement && document.activeElement.blur && document.activeElement.blur(); const e = sim().order(Object.assign({}, cart), ex); if (e) { CM.sfx.bad(); UI.toast(t(e)); return; } for (const k in cart) delete cart[k]; CM.sfx.truck(); const st = el.scrollTop; orderSheet(el); el.scrollTop = st; };
     $('o-go').onclick = () => send(false); $('o-exp').onclick = () => send(true);
   }
 
@@ -159,6 +165,7 @@
     const mine = s.staff.map((x, i) => `<tr><td class="nm">👤 <b>${esc(x.name)}</b></td><td>${sk[x.skill]} ${'★'.repeat(x.skill + 1)}</td><td><button class="sm" data-sh="${i}">${x.shift === 'day' ? t('shift_day') : t('shift_eve')}</button></td><td class="n">${money(x.wage)}</td><td><button class="sm warn" data-f="${i}">${UI.firing === x ? t('fire_confirm') : t('fire')}</button></td></tr>`).join('') || `<tr><td colspan="5" style="opacity:.6">${t('none_yet')}</td></tr>`;
     const cand = s.candidates.map((x, i) => `<tr><td class="nm">👤 <b>${esc(x.name)}</b></td><td>${sk[x.skill]} ${'★'.repeat(x.skill + 1)}</td><td></td><td class="n">${money(x.wage)}</td><td>${x.hired ? `<button class="sm" disabled>✓ ${t('hired')}</button>` : `<button class="sm pri" data-h="${i}" ${s.staff.length >= 4 || UI.hireLock ? 'disabled' : ''}>${t('hire')}</button>`}</td></tr>`).join('');
     el.innerHTML = head('👥 ' + t('staff')) + `<div style="font-size:13px;opacity:.75;margin-bottom:8px">${t('staff_hint')}</div>` +
+      (s.staff.length && !s.staff.some(x => x.shift === 'day') ? `<div class="neg">${t('no_day_shift')}</div>` : '') + (s.staff.length && !s.staff.some(x => x.shift === 'eve') ? `<div class="neg">${t('no_eve_shift')}</div>` : '') +
       `<h3 style="margin:6px 0">${t('your_staff')}</h3><table><tr><th></th><th>${t('speed')}</th><th></th><th class="n">${t('wage')}</th><th></th></tr>${mine}</table>` +
       `<h3 style="margin:14px 0 6px">${t('candidates')}</h3><table>${cand}</table>`;
     bindClose(el);
@@ -170,13 +177,15 @@
 
   function chart(hist) {
     const h = hist.slice(-14); if (!h.length) return '';
-    const top = Math.max(1000, ...h.map(x => x.rev)), lo = Math.min(0, ...h.map(x => x.net)), span = top - lo, H = 110, W = 560, L = 56, bw = Math.min(30, (W - L) / h.length - 6);
-    const y = v => 6 + (top - v) / span * H, bars = h.map((x, i) => { const cx = L + 6 + i * ((W - L) / h.length);
+    const top = Math.max(1000, ...h.map(x => x.rev)) * 1.12, lo = Math.min(0, ...h.map(x => x.net)) * 1.25, span = top - lo, H = 120, W = 560, L = 50, slot = Math.min(72, (W - L - 8) / h.length), bw = slot * 0.8;
+    const k = v => (Math.abs(v) >= 1000 ? (v / 1000).toFixed(1) + 'k' : Math.round(v));
+    const y = v => 6 + (top - v) / span * H, bars = h.map((x, i) => { const cx = L + 8 + i * slot;
       return `<rect x="${cx}" y="${y(x.rev)}" width="${bw * 0.6}" height="${y(0) - y(x.rev)}" fill="#7cb88e"><title>${t('day', x.day)} ${t('revenue')} ${money(x.rev)}</title></rect>` +
-        `<rect x="${cx + bw * 0.6}" y="${Math.min(y(0), y(x.net))}" width="${bw * 0.4}" height="${Math.max(1, Math.abs(y(x.net) - y(0)))}" fill="${x.net < 0 ? '#c8503a' : '#2c6a42'}"><title>${t('day', x.day)} ${t('net')} ${money(x.net)}</title></rect>` +
+        `<rect x="${cx + bw * 0.6}" y="${Math.min(y(0), y(x.net))}" width="${bw * 0.4}" height="${Math.max(3, Math.abs(y(x.net) - y(0)))}" fill="${x.net < 0 ? '#c8503a' : '#2c6a42'}"><title>${t('day', x.day)} ${t('net')} ${money(x.net)}</title></rect>` +
+        (slot >= 34 ? `<text x="${cx + bw * 0.3}" y="${y(x.rev) - 3}" font-size="10" text-anchor="middle" fill="#3a6a4a">${k(x.rev)}</text><text x="${cx + bw * 0.8}" y="${x.net < 0 ? y(x.net) + 11 : y(x.net) - 3}" font-size="10" text-anchor="middle" fill="${x.net < 0 ? '#b8402a' : '#2c6a42'}">${k(x.net)}</text>` : '') +
         `<text x="${cx + bw / 2}" y="${H + 22}" font-size="11" text-anchor="middle" fill="#7a6a50">${x.day}</text>`; }).join('');
     const ax = v => `<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="#d8c8a0" stroke-dasharray="${v ? '3 3' : ''}"/><text x="${L - 4}" y="${y(v) + 4}" font-size="11" text-anchor="end" fill="#7a6a50">${v ? Math.round(v / 1000) + 'k' : '0'}</text>`;
-    return `<div style="font-size:13px;opacity:.75;margin-top:8px">${t('report_hist')} · <span style="color:#5a9a6a">■</span> ${t('revenue')} <span style="color:#2c6a42">■</span>/<span style="color:#c8503a">■</span> ${t('net')}</div>` +
+    return `<div style="font-size:13px;margin-top:8px"><b>${t('report_hist')}</b> &nbsp; <span style="color:#7cb88e">■</span> ${t('revenue')} &nbsp; <span style="color:#2c6a42">■</span> ${t('net')} + &nbsp; <span style="color:#c8503a">■</span> ${t('net')} −</div>` +
       `<svg viewBox="0 0 ${W} ${H + 28}" style="width:100%;max-width:${W}px">${ax(top)}${ax(Math.round(top / 2))}${lo < 0 ? ax(lo) : ''}${ax(0)}${bars}</svg>`;
   }
   function reportPanel(el) {
@@ -188,7 +197,7 @@
   }
   // end-of-day report (pauses the game until continued)
   UI.dayReport = function (r) {
-    UI.setMode(null); UI.hideFx(); UI.modal = 'dayrep'; const el = $('modal'); el.classList.remove('hidden');
+    UI.setMode(null); UI.hideFx(); UI.modal = 'dayrep'; const el = $('modal'); el.classList.remove('hidden'); el.style.maxWidth = ''; el.scrollTop = 0;
     const row = (k, v, neg) => `<tr><td>${t(k)}</td><td class="n ${neg ? 'neg' : ''}">${neg && v ? '−' : ''}${money(v)}</td></tr>`;
     const list = (a, f) => a.length ? a.map(([id, n]) => `<div>${icon(id)} ${esc(CM.pname(id))} × ${n}${f || ''}</div>`).join('') : '<div style="opacity:.6">—</div>';
     const w = CM.WEATHER[r.tmrWeather], ev = r.tmrEvent && CM.EVENTS.find(e => e.id === r.tmrEvent);
@@ -201,7 +210,7 @@
       (rkeys.length ? `<div style="font-size:13px;opacity:.85">${t('reasons_title')}: ${rkeys.map(k => `<span class="tag ${k === 'happy' ? '' : 'warn'}">${t('r_' + k)} ×${rs[k]}</span>`).join('')}</div>` : '');
     el.innerHTML = `<h2><span>🌙 ${t('day', r.day)} · ${t('end_day')}</span></h2>` + (r.bankrupt ? `<div class="neg" style="font-weight:700;margin-bottom:8px">💸 ${esc(t('bankrupt'))}</div>` : r.cash < 0 ? `<div class="neg" style="font-weight:700;margin-bottom:8px">${esc(t('debt_warn'))} (${r.debtDays}/3)</div>` : '') + `<div class="rep-grid"><div><table>` + row('revenue', r.rev) + row('cogs', r.cogs, 1) + `<tr><td><b>${t('gross')}</b></td><td class="n"><b>${money(r.gross)}</b></td></tr>` +
       row('rent', r.rent, 1) + row('wages', r.wages, 1) + row('power', r.power, 1) + row('waste', r.waste, 1) + (r.fees ? row('fees', r.fees) : '') +
-      `</table><div style="margin-top:8px">${t('net')}: <span class="net ${r.net >= 0 ? 'pos' : 'neg'}">${money(r.net)}</span></div><div style="margin-top:4px">${t('cash')}: <b>${money(r.cash)}</b></div>` +
+      `</table><div style="font-size:12px;opacity:.7;margin-top:4px">${esc(t('net_note'))}</div><div style="margin-top:8px">${t('net')}: <span class="net ${r.net >= 0 ? 'pos' : 'neg'}">${money(r.net)}</span></div><div style="margin-top:4px">${t('cash')}: <b>${money(r.cash)}</b></div>` +
       `<div style="margin-top:4px">${t('customers')}: <b>${r.cust}</b> · ${t('sat')}: <b>${Math.round(r.sat)}</b></div>` + repLine + cf +
       (r.wasteN ? `<div style="margin-top:4px;color:#b8402a">${t('expired', r.wasteN)}</div>` : '') + chart(S().history) +
       `</div><div><b>${t('best')}</b>${list(r.best)}<div style="height:8px"></div><b>${t('missed')}</b>${list(r.missed)}<div style="height:8px"></div><b>${t('worst')}</b>${list(r.complaints, CM.lang === 'zh' ? '（嫌貴）' : ' (too pricey)')}` +
@@ -242,8 +251,13 @@
     const gh = CM.render.ghost;
     el.innerHTML = `<div class="bar2"><span class="hint">${gh ? t('tap_again') + ' · ' : ''}${t('build_hint')}</span>${gh ? `<button class="sm" id="pl-rot">⟳ ${t('rotate')}</button><button class="sm" id="pl-x">✕ ${t('cancel')}</button>` : ''}</div><div class="row">` + CM.FIX_ORDER.map(k => { const d = FX[k], lock = d.day > s.day; return `<button data-b="${k}" ${lock ? 'disabled' : ''} title="${d.slots ? t('fx_slots', d.slots, d.cap || '∞') : ''} ${d.power ? t('fx_power', d.power) : ''}">${fxIcon(k)}<b>${esc(CM.nm(d))}</b>${lock ? t('locked_day', d.day) : money(d.price)}</button>`; }).join('') + '</div>';
     if (gh) { $('pl-rot').onclick = () => CM.main.rotateGhost(); $('pl-x').onclick = () => { CM.render.ghost = null; palette(); }; }
-    el.querySelectorAll('[data-b]').forEach(b => b.onclick = () => { CM.sfx.click(); CM.render.ghost = { type: b.dataset.b, rot: 0, x: null, y: null }; CM.render.sel = null; palette(); });
+    el.querySelectorAll('[data-b]').forEach(b => b.onclick = () => { CM.sfx.click(); CM.render.ghost = Object.assign({ type: b.dataset.b, rot: 0 }, freeSpot(b.dataset.b)); CM.render.sel = null; palette(); });
   }
+  // first place the new piece fits, searched from the middle of the shop outwards, so the preview shows before the mouse moves
+  function freeSpot(type) { const s = S(), cx = s.W / 2, cy = s.H / 2, cand = [];
+    for (let y = 0; y < s.H; y++) for (let x = 0; x < s.W; x++) for (const rot of [0, 1]) cand.push([Math.hypot(x - cx, y - cy) + rot * 0.1, x, y, rot]);
+    cand.sort((a, b) => a[0] - b[0]); for (const [, x, y, rot] of cand) if (!sim().canPlace(type, x, y, rot)) return { x, y, rot, err: null };
+    return { x: null, y: null, err: 'cant_place' }; }
   UI.palette = () => { if (UI.mode === 'build') palette(); };
   UI.buildSel = function (f) { // a placed fixture clicked in layout mode
     CM.render.sel = { f }; const el = $('fxp'); el.classList.remove('hidden'); UI.fx = null;
@@ -268,7 +282,7 @@
   UI.endTutorial = () => { S().tutorial = t('tut').length; $('tut').classList.add('hidden'); CM.main.setSpeed(UI.tutPrev == null ? 1 : UI.tutPrev); UI.tutPrev = null; };
 
   // in-page confirm (native dialogs can be blocked or auto-cancelled)
-  UI.confirm = (title, text, ok) => { const el = $('confirm'); el.classList.remove('hidden');
-    el.innerHTML = `<h2><span>${esc(title)}</span></h2><p>${esc(text)}</p><div style="display:flex;gap:8px;justify-content:flex-end"><button id="cf-n">${t('cancel')}</button><button class="warn" id="cf-y">${t('confirm')}</button></div>`;
-    $('cf-n').onclick = () => el.classList.add('hidden'); $('cf-y').onclick = () => { el.classList.add('hidden'); ok(); }; $('cf-n').focus(); };
+  UI.confirm = (title, text, ok, cancel, okText) => { const el = $('confirm'); el.classList.remove('hidden');
+    el.innerHTML = `<h2><span>${esc(title)}</span></h2><p>${esc(text)}</p><div style="display:flex;gap:8px;justify-content:flex-end"><button id="cf-n">${t('cancel')}</button><button class="warn" id="cf-y">${okText || t('confirm')}</button></div>`;
+    $('cf-n').onclick = () => { el.classList.add('hidden'); if (cancel) cancel(); }; $('cf-y').onclick = () => { el.classList.add('hidden'); ok(); }; $('cf-n').focus(); };
 })();

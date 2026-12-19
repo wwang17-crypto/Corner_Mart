@@ -46,6 +46,7 @@
   // the night shift puts the stock room's goods out and heats the hot food before opening
   function openingFill() { let n = 0; for (const f of S.fixtures) for (const sl of f.slots) { if (!sl.pid || sl.pid === 'coffee') continue;
     if (P[sl.pid].kind === 'hot') { const k = takeBack(sl.pid, FX[f.type].cap - sl.items.length); for (let i = 0; i < k; i++) sl.items.push(S.day); n += k; } else n += restockSlot(f, sl, true); } return n; }
+  function restockable() { let n = 0, empty = 0; for (const f of S.fixtures) for (const sl of f.slots) { if (!sl.pid || sl.pid === 'coffee' || sl.cooking) continue; const room = FX[f.type].cap - sl.items.length; if (room > 0) { n += Math.min(room, backCount(sl.pid)); if (!sl.items.length) empty++; } } return { n, empty }; }
   function restockAll() { let n = 0; for (const f of S.fixtures) for (const sl of f.slots) if (sl.pid && sl.pid !== 'coffee' && !sl.cooking) n += restockSlot(f, sl, true); return n; }
   function rollWeather() { const r = rnd(); return r < 0.5 ? 'sunny' : r < 0.7 ? 'hot' : r < 0.88 ? 'rain' : 'cold'; }
   function rollCandidates() {
@@ -323,7 +324,7 @@
       complaints: Object.entries(d.complaints).sort((a, b) => b[1] - a[1]).slice(0, 3), cash: S.cash, repV: S.rep, goals: [] };
     for (const g of CM.GOALS) if (g.day === S.day) { const ok = g.test(S); S.goals[g.day] = ok; rep.goals.push({ text: CM.nm(g), ok }); }
     S.history.push({ day: S.day, rev: d.rev, net, cust: d.cust }); if (S.history.length > 30) S.history.shift();
-    S.lastSold = d.sold;
+    S.lastSold = d.sold; S.lastMissed = d.missed;
     // tomorrow
     S.eventLeft = Math.max(0, S.eventLeft - 1); if (!S.eventLeft) S.event = null;
     if (!S.event && S.day >= 2 && rnd() < 0.3) { const e = pick(CM.EVENTS); S.eventTmr = e.id; } else S.eventTmr = S.event;
@@ -355,7 +356,7 @@
   const hasSave = () => !!localStorage.getItem('cm_save');
 
   CM.sim = { newGame, load, save, hasSave, tick, nextDay, get S() { return S; }, R, cellsOf, frontOf, behindOf, door, outside, canPlace, addFixture, sellFixture, moveFixture,
-    restockSlot, restockAll, setSlot, cook, order, addFlow: flow, backCount, onShelf, inTransit, carried, rivalShare, priceIndex, OPEN, NEVER, free, inside,
+    restockSlot, restockAll, restockable, setSlot, cook, order, addFlow: flow, backCount, onShelf, inTransit, carried, rivalShare, priceIndex, OPEN, NEVER, free, inside,
     hire(c) { if (!c || c.hired || S.staff.length >= 4) return false; c.hired = true; S.staff.push({ id: c.id || ('s' + S.staff.length), name: c.name, skill: c.skill, wage: c.wage, look: c.look, shift: S.staff.filter(s => s.shift === 'day').length <= S.staff.filter(s => s.shift === 'eve').length ? 'day' : 'eve' }); return true; },
     fire(s) { S.staff = S.staff.filter(x => x !== s); R.staffA = R.staffA.filter(a => a.s !== s); },
     clean(l) { S.litter = S.litter.filter(x => x !== l); S.rep = clamp(S.rep + 0.6, 0, 100); },
